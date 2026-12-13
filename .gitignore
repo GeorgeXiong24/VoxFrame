@@ -1,0 +1,35 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdatad/
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+.commandcode
+
+# Signing material and secrets
+*.p12
+*.cer
+*.mobileprovision
+*.certSigningRequest
+.env
+.env.*
+
+# Companion skill user data (real photos and stories, never public)
+agent.md
+reports/
+images/
+
+skill.md
