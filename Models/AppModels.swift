@@ -67,23 +67,61 @@ struct ChatHistoryItem: Identifiable, Equatable {
         self.title = title
         self.dateText = dateText
     }
+}
 
-    static let sampleItems: [ChatHistoryItem] = [
-        ChatHistoryItem(title: "阳台盛开的君子兰", dateText: "12/13"),
-        ChatHistoryItem(title: "外孙女的生日蛋糕", dateText: "12/11"),
-        ChatHistoryItem(title: "清晨公园散步的银杏道", dateText: "12/09"),
-        ChatHistoryItem(title: "家里那盘红烧排骨", dateText: "12/07"),
-        ChatHistoryItem(title: "八十年代的老全家福", dateText: "12/04"),
-        ChatHistoryItem(title: "午后晒太阳的小橘猫", dateText: "12/01"),
-        ChatHistoryItem(title: "西湖边和老同事的重聚", dateText: "11/28"),
-        ChatHistoryItem(title: "第一次自己包的芹菜饺子", dateText: "11/25"),
-        ChatHistoryItem(title: "书房里珍藏的老怀表", dateText: "11/21"),
-        ChatHistoryItem(title: "重阳节登高拍的晚霞", dateText: "11/18"),
-        ChatHistoryItem(title: "老伴年轻时的黑白照", dateText: "11/14"),
-        ChatHistoryItem(title: "社区合唱团演出留念", dateText: "11/10"),
-        ChatHistoryItem(title: "院子里刚摘的柿子", dateText: "11/06"),
-        ChatHistoryItem(title: "夏天去海边吹风的那天", dateText: "11/02")
-    ]
+// MARK: - Confirmed Photo Item
+
+struct PhotoCardItem: Identifiable {
+    let id: UUID
+    let image: UIImage
+
+    init(id: UUID = UUID(), image: UIImage) {
+        self.id = id
+        self.image = image
+    }
+}
+
+// MARK: - Local Profile Persistence
+
+private enum ProfileStorage {
+    private static let hasLoggedInKey = "pcm_has_logged_in_v1"
+    private static let nicknameKey = "pcm_user_nickname_v1"
+    private static let genderKey = "pcm_user_gender_v1"
+    private static let avatarFilename = "pcm_user_avatar.jpg"
+
+    private static var avatarURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        return docs.appendingPathComponent(avatarFilename)
+    }
+
+    static func load() -> (isLoggedIn: Bool, profile: UserProfile) {
+        let defaults = UserDefaults.standard
+        let isLoggedIn = defaults.bool(forKey: hasLoggedInKey)
+        let nickname = defaults.string(forKey: nicknameKey) ?? ""
+        let genderRaw = defaults.string(forKey: genderKey) ?? UserGender.unspecified.rawValue
+        let gender = UserGender(rawValue: genderRaw) ?? .unspecified
+
+        var avatar: UIImage? = nil
+        if let data = try? Data(contentsOf: avatarURL) {
+            avatar = UIImage(data: data)
+        }
+
+        return (isLoggedIn, UserProfile(nickname: nickname, gender: gender, avatarImage: avatar))
+    }
+
+    static func save(isLoggedIn: Bool, profile: UserProfile) {
+        let defaults = UserDefaults.standard
+        defaults.set(isLoggedIn, forKey: hasLoggedInKey)
+        defaults.set(profile.nickname, forKey: nicknameKey)
+        defaults.set(profile.gender.rawValue, forKey: genderKey)
+
+        if let avatar = profile.avatarImage,
+           let jpegData = avatar.jpegData(compressionQuality: 0.85) {
+            try? jpegData.write(to: avatarURL, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: avatarURL)
+        }
+    }
 }
 
 // MARK: - App State
@@ -93,37 +131,59 @@ final class AppState {
     // Auth & Onboarding
     var isLoggedIn: Bool = false
     var showProfileSetup: Bool = false
+    var showProfileEditor: Bool = false
     var userProfile: UserProfile = UserProfile()
 
     // Navigation & Sidebar
     var isSidebarOpen: Bool = false
     var showDiaryView: Bool = false
-    var historyItems: [ChatHistoryItem] = ChatHistoryItem.sampleItems
+    var historyItems: [ChatHistoryItem] = []
     var selectedHistoryID: UUID? = nil
 
-    // Photo Selection & Confirmation Flow
+    // Photo Selection & Confirmation Flow (supports stacked multi-photos)
     var isLoadingPhoto: Bool = false
     var pendingPhoto: UIImage? = nil
-    var confirmedPhoto: UIImage? = nil
+    var confirmedPhotos: [PhotoCardItem] = []
 
     var hasConfirmedPhoto: Bool {
-        confirmedPhoto != nil
+        !confirmedPhotos.isEmpty
+    }
+
+    init() {
+        let saved = ProfileStorage.load()
+        self.isLoggedIn = saved.isLoggedIn
+        self.userProfile = saved.profile
     }
 
     func completeProfileSetup(nickname: String, gender: UserGender, avatar: UIImage?) {
         userProfile.nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         userProfile.gender = gender
         userProfile.avatarImage = avatar
+        ProfileStorage.save(isLoggedIn: true, profile: userProfile)
         withAnimation(.spring(response: 0.52, dampingFraction: 0.86)) {
             showProfileSetup = false
             isLoggedIn = true
         }
     }
 
+    func updateUserProfile(nickname: String, gender: UserGender, avatar: UIImage?) {
+        userProfile.nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        userProfile.gender = gender
+        userProfile.avatarImage = avatar
+        ProfileStorage.save(isLoggedIn: true, profile: userProfile)
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+            showProfileEditor = false
+        }
+    }
+
+    func appendConfirmedPhoto(_ image: UIImage) {
+        confirmedPhotos.append(PhotoCardItem(image: image))
+    }
+
     func startNewConversation() {
         withAnimation(.spring(response: 0.52, dampingFraction: 0.84)) {
             selectedHistoryID = nil
-            confirmedPhoto = nil
+            confirmedPhotos = []
             pendingPhoto = nil
             isLoadingPhoto = false
             isSidebarOpen = false

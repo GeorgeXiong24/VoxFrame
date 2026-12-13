@@ -1,0 +1,304 @@
+import SwiftUI
+import PhotosUI
+
+enum ProfilePopupMode {
+    case onboarding
+    case editing
+}
+
+struct ProfileSetupPopupView: View {
+    @Bindable var appState: AppState
+    var mode: ProfilePopupMode = .onboarding
+
+    @State private var selectedAvatarItem: PhotosPickerItem? = nil
+    @State private var avatarImage: UIImage? = nil
+    @State private var nickname: String = ""
+    @State private var selectedGender: UserGender = .female
+    @State private var showNameWarning: Bool = false
+    @State private var cardVisible: Bool = false
+
+    @FocusState private var isNicknameFocused: Bool
+
+    private var titleText: String {
+        mode == .onboarding ? "完善个人信息" : "个人信息"
+    }
+
+    private var subtitleText: String {
+        mode == .onboarding ? "方便我以后亲切地称呼您" : "您可以随时修改头像、昵称或性别"
+    }
+
+    private var primaryButtonText: String {
+        mode == .onboarding ? "开启回忆之旅" : "保存修改"
+    }
+
+    var body: some View {
+        ZStack {
+            // Dimmed blurred backdrop
+            Color.black.opacity(cardVisible ? 0.36 : 0.0)
+                .background(.ultraThinMaterial.opacity(cardVisible ? 0.85 : 0.0))
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if isNicknameFocused {
+                        isNicknameFocused = false
+                    } else if mode == .editing {
+                        dismissPopup()
+                    }
+                }
+
+            // Pop-up Card
+            VStack(spacing: 24) {
+                // Header with close button
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(titleText)
+                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                        Text(subtitleText)
+                            .font(.system(size: 14))
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        dismissPopup()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .frame(width: 34, height: 34)
+                            .background(AppTheme.background)
+                            .clipShape(Circle())
+                    }
+                    .accessibilityLabel("关闭")
+                }
+
+                // Avatar Picker
+                PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
+                    VStack(spacing: 10) {
+                        ZStack(alignment: .bottomTrailing) {
+                            if let avatarImage {
+                                Image(uiImage: avatarImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 98, height: 98)
+                                    .clipShape(Circle())
+                                    .overlay(
+                                        Circle()
+                                            .stroke(AppTheme.accentLight.opacity(0.6), lineWidth: 3)
+                                    )
+                            } else {
+                                Circle()
+                                    .fill(AppTheme.accentSoftFill)
+                                    .frame(width: 98, height: 98)
+                                    .overlay(
+                                        Image(systemName: "person.crop.circle.fill")
+                                            .font(.system(size: 52))
+                                            .foregroundStyle(AppTheme.accent.opacity(0.65))
+                                    )
+                                    .overlay(
+                                        Circle()
+                                            .stroke(AppTheme.accent.opacity(0.22), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                                    )
+                            }
+
+                            // Camera badge
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 32, height: 32)
+                                .background(AppTheme.accentGradient)
+                                .clipShape(Circle())
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.white, lineWidth: 2.5)
+                                )
+                                .shadow(color: AppTheme.accent.opacity(0.28), radius: 5, y: 2)
+                        }
+
+                        Text(avatarImage == nil ? "点击上传个人头像" : "点击更换头像")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(AppTheme.accent)
+                    }
+                }
+                .onChange(of: selectedAvatarItem) { _, newItem in
+                    guard let newItem else { return }
+                    Task {
+                        if let data = try? await newItem.loadTransferable(type: Data.self),
+                           let uiImage = UIImage(data: data) {
+                            await MainActor.run {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    avatarImage = uiImage
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Nickname Input (Explicit dark text + visible placeholder regardless of system Dark Mode)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("姓名 / 昵称")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(AppTheme.primaryText)
+
+                    TextField(
+                        "",
+                        text: $nickname,
+                        prompt: Text("例如：王奶奶、张叔叔、小明")
+                            .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
+                    )
+                    .focused($isNicknameFocused)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(AppTheme.primaryText)
+                    .tint(AppTheme.accent)
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                    .background(AppTheme.background)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(
+                                showNameWarning
+                                ? Color.red.opacity(0.65)
+                                : (isNicknameFocused ? AppTheme.accent : AppTheme.subtleBorder),
+                                lineWidth: isNicknameFocused || showNameWarning ? 1.5 : 1
+                            )
+                    )
+                    .submitLabel(.done)
+                    .onChange(of: nickname) { _, newValue in
+                        if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            showNameWarning = false
+                        }
+                    }
+
+                    if showNameWarning {
+                        Text("请先填写您的姓名或昵称哦")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.red.opacity(0.85))
+                            .transition(.opacity)
+                    }
+                }
+
+                // Gender Selection
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("性别")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(AppTheme.primaryText)
+
+                    HStack(spacing: 10) {
+                        ForEach(UserGender.allCases) { gender in
+                            let isSelected = selectedGender == gender
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) {
+                                    selectedGender = gender
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: gender.symbolName)
+                                        .font(.system(size: 15, weight: .medium))
+                                    Text(gender.rawValue)
+                                        .font(.system(size: 16, weight: isSelected ? .semibold : .medium))
+                                }
+                                .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(
+                                    Group {
+                                        if isSelected {
+                                            AppTheme.accentGradient
+                                        } else {
+                                            AppTheme.background
+                                        }
+                                    }
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .stroke(isSelected ? Color.clear : AppTheme.subtleBorder, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // Submit Button
+                Button {
+                    let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmed.isEmpty {
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showNameWarning = true
+                        }
+                        isNicknameFocused = true
+                    } else {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        isNicknameFocused = false
+                        if mode == .onboarding {
+                            appState.completeProfileSetup(
+                                nickname: trimmed,
+                                gender: selectedGender,
+                                avatar: avatarImage
+                            )
+                        } else {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                cardVisible = false
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                                appState.updateUserProfile(
+                                    nickname: trimmed,
+                                    gender: selectedGender,
+                                    avatar: avatarImage
+                                )
+                            }
+                        }
+                    }
+                } label: {
+                    Text(primaryButtonText)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(AppTheme.accentGradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: AppTheme.accent.opacity(0.28), radius: 12, y: 6)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+                .padding(.top, 4)
+            }
+            .padding(24)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .shadow(color: Color.black.opacity(0.16), radius: 32, x: 0, y: 16)
+            .padding(.horizontal, 22)
+            .scaleEffect(cardVisible ? 1.0 : 0.86)
+            .opacity(cardVisible ? 1.0 : 0.0)
+            .offset(y: cardVisible ? 0 : 28)
+        }
+        .onAppear {
+            if mode == .editing {
+                nickname = appState.userProfile.nickname
+                selectedGender = appState.userProfile.gender
+                avatarImage = appState.userProfile.avatarImage
+            }
+            withAnimation(.spring(response: 0.46, dampingFraction: 0.80)) {
+                cardVisible = true
+            }
+        }
+    }
+
+    private func dismissPopup() {
+        isNicknameFocused = false
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            cardVisible = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            if mode == .onboarding {
+                appState.showProfileSetup = false
+            } else {
+                appState.showProfileEditor = false
+            }
+        }
+    }
+}

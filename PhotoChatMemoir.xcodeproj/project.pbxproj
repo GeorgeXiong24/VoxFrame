@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 70;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -17,11 +17,16 @@
 		1A0000000000000000000001 /* PhotoChatMemoirApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoChatMemoirApp.swift; sourceTree = "<group>"; };
 		1A0000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		1A0000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		1A0000000000000000000004 /* PhotoChatMemoir.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PhotoChatMemoir.entitlements; sourceTree = "<group>"; };
 		1A0000000000000000000005 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1A0000000000000000000006 /* PhotoChatMemoir.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoChatMemoir.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1A0000000000000000000008 /* Local.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1D84FE5130CEB1E3004357F7 /* Models */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Models; sourceTree = "<group>"; };
+		1D84FE5430CEB202004357F7 /* Views */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Views; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		1F0000000000000000000002 /* Frameworks */ = {
@@ -40,10 +45,12 @@
 				1A0000000000000000000001 /* PhotoChatMemoirApp.swift */,
 				1A0000000000000000000002 /* ContentView.swift */,
 				1A0000000000000000000003 /* Info.plist */,
-				1A0000000000000000000004 /* PhotoChatMemoir.entitlements */,
 				1A0000000000000000000005 /* PrivacyInfo.xcprivacy */,
 				1A0000000000000000000007 /* Assets.xcassets */,
+				1A0000000000000000000008 /* Local.xcconfig */,
 				1C0000000000000000000002 /* Products */,
+				1D84FE5130CEB1E3004357F7 /* Models */,
+				1D84FE5430CEB202004357F7 /* Views */,
 			);
 			sourceTree = "<group>";
 		};
@@ -70,6 +77,10 @@
 			);
 			dependencies = (
 			);
+			fileSystemSynchronizedGroups = (
+				1D84FE5130CEB1E3004357F7 /* Models */,
+				1D84FE5430CEB202004357F7 /* Views */,
+			);
 			name = PhotoChatMemoir;
 			productName = PhotoChatMemoir;
 			productReference = 1A0000000000000000000006 /* PhotoChatMemoir.app */;
@@ -91,6 +102,7 @@
 				};
 			};
 			buildConfigurationList = 220000000000000000000001 /* Build configuration list for PBXProject "PhotoChatMemoir" */;
+			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -100,7 +112,6 @@
 			);
 			mainGroup = 1C0000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 56;
 			productRefGroup = 1C0000000000000000000002 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -250,13 +261,12 @@
 		};
 		210000000000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1A0000000000000000000008 /* Local.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = PhotoChatMemoir.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -264,7 +274,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.georgexiong.photochatmemoir;
+				PRODUCT_BUNDLE_IDENTIFIER = George.PhotoChatMemoir;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -274,13 +284,12 @@
 		};
 		210000000000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1A0000000000000000000008 /* Local.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = PhotoChatMemoir.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -288,7 +297,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.georgexiong.photochatmemoir;
+				PRODUCT_BUNDLE_IDENTIFIER = George.PhotoChatMemoir;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;

@@ -33,3 +33,6 @@ reports/
 images/
 
 skill.md
+
+# Local signing config (personal Team ID)
+Local.xcconfig
