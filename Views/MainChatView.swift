@@ -1,248 +1,1031 @@
 import SwiftUI
 import PhotosUI
 
+private struct ChatBottomAnchorMaxYKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private struct FullScreenPhotoPreview {
+    let images: [UIImage]
+    let initialIndex: Int
+    let syncConfirmationIndex: Bool
+}
+
 struct MainChatView: View {
     @Bindable var appState: AppState
     @Namespace private var photoFlowNamespace
 
-    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var confirmationPageIndex: Int = 0
     @State private var messageText: String = ""
-    @State private var isVoiceRecording: Bool = false
-    @State private var isVoiceCancelling: Bool = false
+    @State private var inputFocusTrigger: Int = 0
 
-    // Photo preview states
+    // Item 8: Collapsible top photo & metadata header
+    @State private var isPhotoHeaderCollapsed: Bool = false
+
+    // Item 7: Scroll-up tracking for floating jump-to-latest downward arrow button
+    @State private var chatViewportHeight: CGFloat = 0
+    @State private var showScrollToBottomButton: Bool = false
+
+    // Photo preview states (unified zoomable multi-photo preview supports pending, confirmed, and gallery photos)
     @State private var isPhotoGalleryExpanded: Bool = false
-    @State private var zoomedPhotoItem: PhotoCardItem? = nil
+    @State private var galleryCardsRevealed: Bool = false
+    @State private var fullScreenPreview: FullScreenPhotoPreview? = nil
 
-    @FocusState private var isInputFocused: Bool
+    // Toast feedback for voice/speech hints
+    @State private var toastMessage: String? = nil
+
+    // MARK: - Orange Orb Condensation & Flight Animation State
+    @State private var inputBoxFrame: CGRect = .zero
+    @State private var isInputMorphing: Bool = false
+    @State private var orbVisible: Bool = false
+    @State private var orbCenter: CGPoint = .zero
+    @State private var orbSize: CGSize = .zero
+    @State private var orbCornerRadius: CGFloat = 30
+    @State private var orbOpacity: Double = 0
+    @State private var orbScale: CGFloat = 1.0
+    @State private var isOrbInFlight: Bool = false
+
+    private var tts: TextToSpeechService { TextToSpeechService.shared }
+
+    /// Greeting stays centered ONLY when there is no active photo/chat and no outgoing orb in flight.
+    /// Flies UP off-screen on chat start, flies back DOWN from off-screen top on "新对话".
+    private var isGreetingCentered: Bool {
+        !appState.hasActiveConversation && !isOrbInFlight
+    }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                // Warm serene background
-                AppTheme.background
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        if isInputFocused {
-                            isInputFocused = false
-                        }
-                    }
+        ZStack {
+            // Seamless edge-to-edge warm paper background covering iPhone top status bar & bottom home bar
+            AppTheme.background
+                .ignoresSafeArea()
+                .onTapGesture {
+                    dismissKeyboard()
+                }
 
-                VStack(spacing: 0) {
-                    // MARK: - Top Navigation Bar
-                    topBar
+            GeometryReader { geo in
+                ZStack {
+                    // MARK: - Greeting Hero Layer
+                    greetingHeroLayer(screenHeight: geo.size.height)
+                        .allowsHitTesting(false)
+                        .zIndex(2)
 
-                    // MARK: - Main Content Area
-                    if appState.hasConfirmedPhoto {
-                        // State B: Confirmed photo(s) stacked cleanly at top 1/4 ~ 1/3 of screen
-                        VStack(spacing: 16) {
-                            stackedPhotosHero(screenWidth: geo.size.width, screenHeight: geo.size.height)
-                                .padding(.top, 10)
+                    // MARK: - Main Vertical Layout
+                    VStack(spacing: 0) {
+                        topBar
 
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if isInputFocused {
-                                isInputFocused = false
-                            }
-                        }
-                    } else {
-                        // State A: Centered Greeting + Wide Photo Button right above the input box
-                        VStack(spacing: 0) {
-                            Spacer()
-
-                            // App Icon + Greeting Text
-                            VStack(spacing: 20) {
-                                Image("AppBrandIcon")
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 84, height: 84)
-                                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                    .shadow(color: AppTheme.primaryText.opacity(0.14), radius: 16, x: 0, y: 8)
-
-                                Text("你好，\(appState.userProfile.displayName)！今天想聊点啥？")
-                                    .font(.system(size: 23, weight: .bold, design: .rounded))
-                                    .foregroundStyle(AppTheme.primaryText)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 28)
-                            }
-                            .transition(.opacity.combined(with: .scale(scale: 0.88)))
-
-                            Spacer()
-
-                            // Wide Horizontal Photo Selection Button positioned directly above the input box
-                            PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "photo.on.rectangle.angled")
-                                        .font(.system(size: 20, weight: .semibold))
-                                        .foregroundStyle(.white)
-
-                                    Text("从相册选择照片开始聊天")
-                                        .font(.system(size: 17, weight: .semibold))
-                                        .foregroundStyle(.white)
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.85))
+                        if appState.hasActiveConversation || isOrbInFlight {
+                            VStack(spacing: 0) {
+                                // Item 8: Expandable / Collapsible Photo + Time/Location Header
+                                if appState.hasConfirmedPhoto {
+                                    photoHeaderSection(
+                                        screenWidth: geo.size.width,
+                                        screenHeight: geo.size.height
+                                    )
+                                    .padding(.top, 4)
+                                    .padding(.bottom, 6)
                                 }
-                                .padding(.horizontal, 22)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 56)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .fill(AppTheme.accentGradient)
-                                )
-                                .shadow(color: AppTheme.accent.opacity(0.28), radius: 14, x: 0, y: 7)
+
+                                // Item 6 & 7: Scrollable Chat Timeline (starts at bottom + floating jump-down button)
+                                chatMessagesScrollView
                             }
-                            .buttonStyle(ScalePressButtonStyle())
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .transition(.opacity)
+                        } else {
+                            Spacer()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    dismissKeyboard()
+                                }
+                        }
+
+                        // Wide Action Slot Directly Above Bottom Input Bar
+                        wideActionBarSlot
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 12)
-                            .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if isInputFocused {
-                                isInputFocused = false
-                            }
-                        }
+                            .padding(.bottom, 10)
+
+                        // Bottom Input Bar
+                        bottomInputSection(screenSize: geo.size)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .zIndex(5)
+
+                    // MARK: - Flying Orange Orb Overlay
+                    if orbVisible {
+                        RoundedRectangle(cornerRadius: orbCornerRadius, style: .continuous)
+                            .fill(AppTheme.accentGradient)
+                            .frame(width: orbSize.width, height: orbSize.height)
+                            .shadow(color: AppTheme.accent.opacity(0.32), radius: 12, x: 0, y: 4)
+                            .scaleEffect(orbScale)
+                            .opacity(orbOpacity)
+                            .position(orbCenter)
+                            .allowsHitTesting(false)
+                            .zIndex(25)
                     }
 
-                    // MARK: - Bottom Input Bar
-                    bottomInputSection
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 12)
+                    // MARK: - Gentle Toast Banner
+                    if let toast = toastMessage {
+                        VStack {
+                            Text(toast)
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 11)
+                                .background(AppTheme.primaryText.opacity(0.90))
+                                .clipShape(Capsule())
+                                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                                .padding(.horizontal, 24)
+                                .padding(.top, 68)
+                            Spacer()
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(28)
+                        .allowsHitTesting(false)
+                    }
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
-
-                // MARK: - Photo Loading & Confirmation Overlay
-                if appState.isLoadingPhoto || appState.pendingPhoto != nil {
-                    photoConfirmationOverlay(screenWidth: geo.size.width, screenHeight: geo.size.height)
-                        .zIndex(30)
-                }
-
-                // MARK: - Vertical Expanded Multi-Photo Gallery Overlay
-                if isPhotoGalleryExpanded {
-                    verticalPhotoGalleryOverlay(screenWidth: geo.size.width)
-                        .zIndex(34)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                }
-
-                // MARK: - Single Photo Full-Screen Original-Ratio Preview Overlay
-                if let zoomed = zoomedPhotoItem {
-                    singlePhotoPreviewOverlay(item: zoomed, screenWidth: geo.size.width, screenHeight: geo.size.height)
-                        .zIndex(38)
-                        .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                .coordinateSpace(name: "chatStage")
+                .onPreferenceChange(InputBoxFramePreferenceKey.self) { rect in
+                    if rect.width > 10 && rect.height > 10 {
+                        inputBoxFrame = rect
+                    }
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .clipped()
+
+            // MARK: - Full-Bleed Overlays (Outside GeometryReader so top/bottom safe areas match seamlessly)
+            if appState.isLoadingPhoto || !appState.pendingPhotoItems.isEmpty {
+                photoConfirmationOverlay
+                    .zIndex(30)
+            }
+
+            if isPhotoGalleryExpanded {
+                verticalPhotoGalleryOverlay
+                    .zIndex(34)
+                    .transition(.opacity)
+            }
+
+            if let preview = fullScreenPreview {
+                ZoomableFullScreenPhotoOverlay(
+                    images: preview.images,
+                    initialIndex: preview.initialIndex,
+                    onIndexChanged: { newIndex in
+                        if preview.syncConfirmationIndex {
+                            confirmationPageIndex = newIndex
+                        }
+                    },
+                    onDismiss: {
+                        dismissSinglePreview(animated: true)
+                    }
+                )
+                .zIndex(45)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            guard let newItem else { return }
-            loadSelectedPhoto(from: newItem)
+        .onChange(of: selectedPhotoItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            loadSelectedPhotos(from: newItems)
+        }
+        .onChange(of: appState.currentSessionID) { _, _ in
+            isPhotoHeaderCollapsed = false
+            showScrollToBottomButton = false
+        }
+        .onChange(of: isPhotoGalleryExpanded) { _, _ in
+            appState.isPhotoOverlayPresented = isPhotoGalleryExpanded || fullScreenPreview != nil
+        }
+        .onChange(of: fullScreenPreview != nil) { _, _ in
+            appState.isPhotoOverlayPresented = isPhotoGalleryExpanded || fullScreenPreview != nil
         }
     }
 
-    // MARK: - Top Bar
+    // MARK: - Greeting Hero
+
+    private func greetingHeroLayer(screenHeight: CGFloat) -> some View {
+        VStack(spacing: 20) {
+            Image("AppBrandIcon")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 6)
+
+            Text("你好，\(appState.userProfile.displayName)！\n今天想聊点啥？")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .foregroundStyle(AppTheme.primaryText)
+                .multilineTextAlignment(.center)
+                .lineSpacing(6)
+                .padding(.horizontal, 26)
+        }
+        .offset(y: isGreetingCentered ? -44 : -(screenHeight * 0.68))
+        .scaleEffect(isGreetingCentered ? 1.0 : 0.92)
+        .opacity(isGreetingCentered ? 1.0 : 0.0)
+        .animation(.spring(response: 0.62, dampingFraction: 0.84), value: isGreetingCentered)
+    }
+
+    // MARK: - Refined Harmonious Top Bar
 
     private var topBar: some View {
-        HStack {
-            // Relatively large top-left sidebar trigger with history icon
+        HStack(spacing: 10) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                isInputFocused = false
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                dismissKeyboard()
+                withAnimation(.interactiveSpring(response: 0.36, dampingFraction: 0.88, blendDuration: 0.08)) {
                     appState.isSidebarOpen = true
                 }
             } label: {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.system(size: 21, weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
-                    .frame(width: 50, height: 50)
+                    .frame(width: 46, height: 46)
                     .background(AppTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: AppTheme.primaryText.opacity(0.08), radius: 10, x: 0, y: 4)
+                    .clipShape(Circle())
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(AppTheme.subtleBorder, lineWidth: 1)
+                        Circle().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
                     )
+                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(ScalePressButtonStyle())
             .accessibilityLabel("打开历史记录侧边栏")
 
             Spacer()
 
-            // New Chat button when a photo is active
-            if appState.hasConfirmedPhoto {
+            // Auto Voice Read-Aloud toggle button
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let next = !tts.isAutoSpeakEnabled
+                tts.setAutoSpeak(next)
+                showToast(next ? "已开启自动语音播报" : "已关闭自动语音播报")
+            } label: {
+                Image(systemName: tts.isAutoSpeakEnabled ? "speaker.wave.2" : "speaker.slash")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(tts.isAutoSpeakEnabled ? AppTheme.accent : AppTheme.secondaryText)
+                    .frame(width: 46, height: 46)
+                    .background(AppTheme.cardSurface)
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
+            }
+            .buttonStyle(ScalePressButtonStyle())
+            .accessibilityLabel(tts.isAutoSpeakEnabled ? "关闭自动语音播报" : "开启自动语音播报")
+
+            // New Chat button
+            if appState.hasActiveConversation {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    dismissKeyboard()
                     appState.startNewConversation()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 16, weight: .semibold))
                         Text("新对话")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 16, weight: .semibold))
                     }
                     .foregroundStyle(AppTheme.primaryText)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .padding(.horizontal, 15)
+                    .frame(height: 46)
                     .background(AppTheme.cardSurface)
                     .clipShape(Capsule())
-                    .shadow(color: AppTheme.primaryText.opacity(0.06), radius: 8, x: 0, y: 3)
                     .overlay(
-                        Capsule()
-                            .stroke(AppTheme.subtleBorder, lineWidth: 1)
+                        Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
                     )
+                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
                 }
                 .buttonStyle(ScalePressButtonStyle())
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
     }
 
-    // MARK: - Stacked Confirmed Photo Hero (Top 1/4 ~ 1/3 Height, Strictly Bounded Width)
+    // MARK: - Item 8: Expandable / Collapsible Top Photo & Metadata Section
 
-    private func stackedPhotosHero(screenWidth: CGFloat, screenHeight: CGFloat) -> some View {
-        let cardWidth = max(screenWidth - 40, 200)
-        let cardHeight = min(max(screenHeight * 0.28, 200), 275)
-        // Render up to the newest 4 photos in the physical stack (oldest at bottom, newest on top)
+    @ViewBuilder
+    private func photoHeaderSection(screenWidth: CGFloat, screenHeight: CGFloat) -> some View {
+        if isPhotoHeaderCollapsed {
+            // Compact 1-row collapsed bar giving maximum reading room for conversation
+            HStack(spacing: 10) {
+                if let topPhoto = appState.confirmedPhotos.last {
+                    Image(uiImage: topPhoto.image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 34, height: 34)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(AppTheme.cardBorder, lineWidth: 0.8)
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(appState.confirmedPhotos.count > 1 ? "已选 \(appState.confirmedPhotos.count) 张照片" : "已选照片")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(AppTheme.primaryText)
+
+                    let metaLine = [appState.sessionMemory.confirmedTime, appState.sessionMemory.confirmedLocation]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · ")
+                    if !metaLine.isEmpty {
+                        Text(metaLine)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 4) {
+                    Text("展开照片")
+                        .font(.system(size: 14, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(AppTheme.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(AppTheme.accentSoftFill)
+                .clipShape(Capsule())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+            )
+            .padding(.horizontal, 16)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+                    isPhotoHeaderCollapsed = false
+                }
+            }
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        } else {
+            VStack(spacing: 8) {
+                stackedPhotosHero(
+                    screenWidth: screenWidth,
+                    screenHeight: screenHeight,
+                    compact: !appState.messages.isEmpty || appState.isAIThinking
+                )
+
+                // Metadata chips + Collapse button in one calm, tidy row
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            if !appState.sessionMemory.confirmedTime.isEmpty {
+                                Label(appState.sessionMemory.confirmedTime, systemImage: "calendar")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(AppTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(AppTheme.accentSoftFill)
+                                    .clipShape(Capsule())
+                            }
+                            if !appState.sessionMemory.confirmedLocation.isEmpty {
+                                Label(appState.sessionMemory.confirmedLocation, systemImage: "mappin.and.ellipse")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(AppTheme.secondaryText)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(AppTheme.cardSurface)
+                                    .clipShape(Capsule())
+                                    .overlay(
+                                        Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 0.8)
+                                    )
+                            }
+                        }
+                    }
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+                            isPhotoHeaderCollapsed = true
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("收起")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(AppTheme.surfaceMuted)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("收起顶部照片与时间信息")
+                }
+                .padding(.horizontal, 18)
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+        }
+    }
+
+    // MARK: - Item 6 & 7: Scrollable Chat Timeline (Starts at Bottom + Jump-to-Latest Button)
+
+    private var chatMessagesScrollView: some View {
+        ScrollViewReader { proxy in
+            GeometryReader { scrollGeo in
+                ZStack(alignment: .bottomTrailing) {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 14) {
+                            ForEach(appState.messages) { message in
+                                chatBubbleRow(message)
+                                    .id(message.id)
+                                    .transition(
+                                        message.role == .user
+                                        ? .asymmetric(
+                                            insertion: .scale(scale: 0.78, anchor: .trailing).combined(with: .opacity),
+                                            removal: .opacity
+                                        )
+                                        : .move(edge: .bottom).combined(with: .opacity)
+                                    )
+                            }
+
+                            if appState.isAIThinking {
+                                aiStatusBubble(text: appState.aiThinkingStatusText, isDiaryProgress: false)
+                                    .id("ai_thinking_anchor")
+                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                            }
+
+                            if appState.isGeneratingDiary {
+                                aiStatusBubble(text: "正在总结并生成日记...", isDiaryProgress: true)
+                                    .id("diary_gen_anchor")
+                                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                            }
+
+                            // Invisible bottom anchor that tracks whether user has scrolled up
+                            Color.clear
+                                .frame(height: 6)
+                                .background(
+                                    GeometryReader { anchorGeo in
+                                        Color.clear.preference(
+                                            key: ChatBottomAnchorMaxYKey.self,
+                                            value: anchorGeo.frame(in: .named("chatScroll")).maxY
+                                        )
+                                    }
+                                )
+                                .id("chat_bottom_anchor")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 14)
+                    }
+                    .defaultScrollAnchor(.bottom)
+                    .coordinateSpace(name: "chatScroll")
+                    .scrollDismissesKeyboard(.interactively)
+                    .onPreferenceChange(ChatBottomAnchorMaxYKey.self) { bottomMaxY in
+                        let viewportH = scrollGeo.size.height
+                        guard viewportH > 0 else { return }
+                        let isFarAboveBottom = (bottomMaxY - viewportH) > 85
+                        if isFarAboveBottom != showScrollToBottomButton {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                                showScrollToBottomButton = isFarAboveBottom
+                            }
+                        }
+                    }
+
+                    // Item 7: Floating downward arrow button to jump back to newest messages
+                    if showScrollToBottomButton {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.easeOut(duration: 0.30)) {
+                                proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .frame(width: 44, height: 44)
+                                .background(AppTheme.cardSurface)
+                                .clipShape(Circle())
+                                .overlay(
+                                    Circle().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                                )
+                                .shadow(color: Color.black.opacity(0.10), radius: 10, x: 0, y: 4)
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                        .padding(.trailing, 18)
+                        .padding(.bottom, 12)
+                        .transition(.scale(scale: 0.82).combined(with: .opacity))
+                        .accessibilityLabel("回到最新对话")
+                    }
+                }
+                .onAppear {
+                    chatViewportHeight = scrollGeo.size.height
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                    }
+                }
+                .onChange(of: appState.currentSessionID) { _, _ in
+                    DispatchQueue.main.async {
+                        proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                    }
+                }
+                .onChange(of: appState.messages.count) { _, _ in
+                    withAnimation(.easeOut(duration: 0.28)) {
+                        proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                    }
+                }
+                .onChange(of: appState.isAIThinking) { _, _ in
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                    }
+                }
+                .onChange(of: appState.isGeneratingDiary) { _, _ in
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Calm, Editorial Chat Bubbles (Zero stamped app icons or harsh glows)
+
+    @ViewBuilder
+    private func chatBubbleRow(_ message: ChatMessage) -> some View {
+        if message.role == .user {
+            HStack {
+                Spacer(minLength: 52)
+                Text(message.text)
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineSpacing(5)
+                    .padding(.horizontal, 17)
+                    .padding(.vertical, 12)
+                    .background(AppTheme.accent)
+                    .clipShape(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 20,
+                            bottomLeadingRadius: 20,
+                            bottomTrailingRadius: 6,
+                            topTrailingRadius: 20,
+                            style: .continuous
+                        )
+                    )
+                    .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+            }
+        } else {
+            HStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(message.text)
+                        .font(.system(size: 19.5, weight: .regular))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    // Refined Keepsake Diary Attachment Card when diary is finished
+                    if let diaryID = message.linkedDiaryID {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            appState.openDiaryDirectly(id: diaryID)
+                        } label: {
+                            HStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(AppTheme.accentSoftFill)
+                                        .frame(width: 42, height: 42)
+                                    Image(systemName: "book.pages.fill")
+                                        .font(.system(size: 19, weight: .semibold))
+                                        .foregroundStyle(AppTheme.accent)
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("查看这篇日记")
+                                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                                        .foregroundStyle(AppTheme.primaryText)
+                                    Text("点击阅读图文并可随时修改")
+                                        .font(.system(size: 13.5))
+                                        .foregroundStyle(AppTheme.secondaryText)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(AppTheme.accent)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .background(AppTheme.background)
+                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .strokeBorder(AppTheme.accent.opacity(0.28), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                    }
+
+                    if message.isError, let retry = appState.lastFailedAction {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            retry()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text("再试一次")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundStyle(AppTheme.accent)
+                            .padding(.horizontal, 15)
+                            .frame(height: 40)
+                            .background(AppTheme.accentSoftFill)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                    }
+
+                    if !message.isError {
+                        let speakKey = "msg_\(message.id.uuidString)"
+                        let isSpeaking = tts.speakingID == speakKey
+                        HStack {
+                            Spacer()
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                tts.toggleSpeak(id: speakKey, text: message.text)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                    Text(isSpeaking ? "停止" : "朗读")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                }
+                                .foregroundStyle(isSpeaking ? AppTheme.accent : AppTheme.secondaryText.opacity(0.85))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 17)
+                .padding(.vertical, 14)
+                .background(AppTheme.cardSurface)
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 8,
+                        bottomLeadingRadius: 20,
+                        bottomTrailingRadius: 20,
+                        topTrailingRadius: 20,
+                        style: .continuous
+                    )
+                )
+                .overlay(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 8,
+                        bottomLeadingRadius: 20,
+                        bottomTrailingRadius: 20,
+                        topTrailingRadius: 20,
+                        style: .continuous
+                    )
+                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                )
+                .shadow(color: Color.black.opacity(0.03), radius: 6, x: 0, y: 2)
+
+                Spacer(minLength: 34)
+            }
+        }
+    }
+
+    private func aiStatusBubble(text: String, isDiaryProgress: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .tint(AppTheme.accent)
+                    Text(text)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(isDiaryProgress ? AppTheme.accent : AppTheme.primaryText)
+                }
+
+                if isDiaryProgress {
+                    Text("正在为您整理照片与回忆，请稍候片刻...")
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(AppTheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(isDiaryProgress ? AppTheme.accent.opacity(0.30) : AppTheme.cardBorder, lineWidth: 1)
+            )
+
+            Spacer(minLength: 40)
+        }
+    }
+
+    // MARK: - Wide Action Bar Slot Directly Above Input Box
+
+    @ViewBuilder
+    private var wideActionBarSlot: some View {
+        if !appState.hasActiveConversation && !isOrbInFlight {
+            PhotosPicker(
+                selection: $selectedPhotoItems,
+                maxSelectionCount: 9,
+                matching: .images,
+                photoLibrary: .shared()
+            ) {
+                HStack(spacing: 12) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+
+                    Text("从相册选择照片开始聊天")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(.white)
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                .padding(.horizontal, 20)
+                .frame(maxWidth: .infinity)
+                .frame(height: 58)
+                .background(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(AppTheme.accent)
+                )
+                .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+            }
+            .buttonStyle(ScalePressButtonStyle())
+            .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
+        } else if appState.shouldShowFinishChatButton {
+            // 50/50 split bar — Left: "差不多就这么多信息" | Right: "补充更多信息"
+            HStack(spacing: 10) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    dismissKeyboard()
+                    appState.generateDiaryFromCurrentConversation()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "book.closed.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("差不多就这么多信息")
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(AppTheme.accent)
+                    )
+                    .shadow(color: Color.black.opacity(0.07), radius: 8, x: 0, y: 3)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    appState.beginAddingMoreDetails()
+                    inputFocusTrigger += 1
+                    showToast("请继续打字或按住说话，补充更多回忆细节")
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus.bubble")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("补充更多信息")
+                            .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .foregroundStyle(AppTheme.primaryText)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(AppTheme.cardSurface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if appState.isAddingMoreDetails && !appState.isGeneratingDiary && !appState.isAIThinking {
+            HStack(spacing: 10) {
+                Text("正在补充更多细节，说完即可生成日记")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    dismissKeyboard()
+                    appState.generateDiaryFromCurrentConversation()
+                } label: {
+                    Text("生成日记")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6)
+                        .background(AppTheme.accent)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScalePressButtonStyle())
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+            )
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+    }
+
+    // MARK: - Bottom Input Section
+
+    private func bottomInputSection(screenSize: CGSize) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VoiceCapableInputBar(
+                text: $messageText,
+                placeholderFocused: appState.isAddingMoreDetails ? "说说您想补充的更多细节..." : "说点什么，聊聊这段回忆...",
+                placeholderIdle: appState.isAddingMoreDetails ? "点击打字或长按说话，补充更多细节" : "长按输入框可进行语音输入",
+                isDisabled: appState.isGeneratingDiary,
+                coordinateSpaceName: "chatStage",
+                focusTrigger: inputFocusTrigger,
+                onSubmit: { submitted, _ in
+                    triggerOrbSendAnimation(text: submitted, screenSize: screenSize)
+                },
+                onToastMessage: { msg in
+                    showToast(msg)
+                }
+            )
+            .opacity(isInputMorphing ? 0.0 : 1.0)
+            .scaleEffect(isInputMorphing ? 0.92 : 1.0)
+
+            // Calm, refined circular photo picker beside input bar when active
+            if appState.hasActiveConversation || isOrbInFlight {
+                PhotosPicker(
+                    selection: $selectedPhotoItems,
+                    maxSelectionCount: 9,
+                    matching: .images,
+                    photoLibrary: .shared()
+                ) {
+                    Image(systemName: "photo.badge.plus")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                        .frame(width: 56, height: 56)
+                        .background(AppTheme.cardSurface)
+                        .clipShape(Circle())
+                        .overlay(
+                            Circle().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 2)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+                .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
+                .accessibilityLabel("添加更多照片")
+            }
+        }
+        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: appState.hasActiveConversation)
+        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: appState.shouldShowFinishChatButton)
+        .animation(.spring(response: 0.38, dampingFraction: 0.84), value: appState.isAddingMoreDetails)
+    }
+
+    // MARK: - Input Condensation -> Orange Orb -> Right-Side Flight
+
+    private func triggerOrbSendAnimation(text: String, screenSize: CGSize) {
+        let startRect: CGRect = {
+            if inputBoxFrame.width > 20 && inputBoxFrame.height > 20 {
+                return inputBoxFrame
+            }
+            return CGRect(
+                x: 16,
+                y: screenSize.height - 76,
+                width: screenSize.width - 32,
+                height: 60
+            )
+        }()
+
+        orbCenter = CGPoint(x: startRect.midX, y: startRect.midY)
+        orbSize = CGSize(width: startRect.width, height: startRect.height)
+        orbCornerRadius = startRect.height / 2
+        orbScale = 1.0
+        orbOpacity = 1.0
+        orbVisible = true
+
+        withAnimation(.spring(response: 0.60, dampingFraction: 0.84)) {
+            isOrbInFlight = true
+        }
+        withAnimation(.easeOut(duration: 0.10)) {
+            isInputMorphing = true
+        }
+
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
+            orbSize = CGSize(width: 34, height: 34)
+            orbCornerRadius = 17
+        }
+
+        let targetX = screenSize.width - 42
+        let targetY: CGFloat = {
+            if appState.messages.isEmpty && !appState.hasConfirmedPhoto {
+                return max(screenSize.height * 0.24, 150)
+            } else if appState.messages.isEmpty && appState.hasConfirmedPhoto {
+                return max(screenSize.height * 0.48, 320)
+            } else {
+                return max(startRect.minY - 88, screenSize.height * 0.56)
+            }
+        }()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                orbCenter = CGPoint(x: targetX, y: targetY)
+                orbScale = 0.88
+            }
+
+            withAnimation(.easeOut(duration: 0.24).delay(0.08)) {
+                isInputMorphing = false
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.50) {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            appState.commitUserMessage(text)
+
+            withAnimation(.easeOut(duration: 0.16)) {
+                orbOpacity = 0.0
+                orbScale = 1.18
+            }
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                orbVisible = false
+                isOrbInFlight = false
+            }
+        }
+    }
+
+    // MARK: - Stacked Confirmed Photo Hero
+
+    private func stackedPhotosHero(screenWidth: CGFloat, screenHeight: CGFloat, compact: Bool) -> some View {
+        let cardWidth = max(screenWidth - 36, 200)
+        let cardHeight: CGFloat = compact
+            ? min(max(screenHeight * 0.18, 142), 182)
+            : min(max(screenHeight * 0.25, 188), 248)
         let visiblePhotos = Array(appState.confirmedPhotos.suffix(4))
         let totalCount = visiblePhotos.count
 
         return ZStack {
             ForEach(Array(visiblePhotos.enumerated()), id: \.element.id) { index, item in
-                let depthFromTop = totalCount - 1 - index // 0 = topmost newest photo
-                let scale = max(0.86, 1.0 - CGFloat(depthFromTop) * 0.045)
-                let yOffset = CGFloat(depthFromTop) * 11
+                let depthFromTop = totalCount - 1 - index
+                let scale = max(0.89, 1.0 - CGFloat(depthFromTop) * 0.04)
+                let yOffset = CGFloat(depthFromTop) * (compact ? 6 : 9)
                 let rotation: Double = {
                     switch depthFromTop {
                     case 0: return 0
-                    case 1: return -2.4
-                    case 2: return 2.2
-                    default: return -1.4
+                    case 1: return -1.8
+                    case 2: return 1.6
+                    default: return -1.0
                     }
                 }()
 
-                BoundedFillImage(image: item.image, cornerRadius: 24)
+                BoundedFillImage(image: item.image, cornerRadius: 18)
                     .frame(width: cardWidth, height: cardHeight)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .stroke(Color.white.opacity(depthFromTop == 0 ? 0.95 : 0.78), lineWidth: 3)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.white.opacity(depthFromTop == 0 ? 0.90 : 0.72), lineWidth: 2)
                     )
                     .shadow(
-                        color: AppTheme.primaryText.opacity(depthFromTop == 0 ? 0.18 : 0.11),
-                        radius: depthFromTop == 0 ? 18 : 10,
+                        color: Color.black.opacity(depthFromTop == 0 ? 0.10 : 0.06),
+                        radius: depthFromTop == 0 ? 12 : 6,
                         x: 0,
-                        y: depthFromTop == 0 ? 10 : 6
+                        y: depthFromTop == 0 ? 5 : 3
                     )
                     .scaleEffect(scale)
                     .offset(y: yOffset)
@@ -250,7 +1033,6 @@ struct MainChatView: View {
                     .zIndex(Double(index))
             }
 
-            // Stack count pill badge when multiple photos are stacked
             if appState.confirmedPhotos.count > 1 {
                 VStack {
                     Spacer()
@@ -258,517 +1040,415 @@ struct MainChatView: View {
                         Spacer()
                         HStack(spacing: 5) {
                             Image(systemName: "photo.stack.fill")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .semibold))
                             Text("\(appState.confirmedPhotos.count) 张")
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.55))
-                        .background(.ultraThinMaterial.opacity(0.5))
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.56))
                         .clipShape(Capsule())
-                        .padding(12)
+                        .padding(10)
                     }
                 }
                 .frame(width: cardWidth, height: cardHeight)
                 .zIndex(10)
             }
         }
-        .frame(width: cardWidth, height: cardHeight + CGFloat(min(totalCount - 1, 3)) * 11)
+        .frame(width: cardWidth, height: cardHeight + CGFloat(min(max(totalCount - 1, 0), 3)) * (compact ? 6 : 9))
         .contentShape(Rectangle())
+        .animation(.spring(response: 0.44, dampingFraction: 0.84), value: compact)
         .onTapGesture {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            isInputFocused = false
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
-                if appState.confirmedPhotos.count > 1 {
+            dismissKeyboard()
+            if appState.confirmedPhotos.count > 1 {
+                galleryCardsRevealed = false
+                withAnimation(.easeOut(duration: 0.22)) {
                     isPhotoGalleryExpanded = true
-                } else if let single = appState.confirmedPhotos.first {
-                    zoomedPhotoItem = single
+                }
+            } else if let single = appState.confirmedPhotos.first {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                    fullScreenPreview = FullScreenPhotoPreview(
+                        images: [single.image],
+                        initialIndex: 0,
+                        syncConfirmationIndex: false
+                    )
                 }
             }
         }
     }
 
-    // MARK: - Bottom Input Section
+    // MARK: - Full-Bleed Photo Loading & Multi-Photo Confirmation Overlay
 
-    private var bottomInputSection: some View {
-        VStack(spacing: 8) {
-            // Contextual slide-up cancel hint ONLY while voice recording
-            if isVoiceRecording {
-                HStack(spacing: 5) {
-                    Image(systemName: isVoiceCancelling ? "xmark.circle.fill" : "arrow.up")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(isVoiceCancelling ? "松开取消语音输入" : "上滑可取消输入")
-                        .font(.system(size: 13, weight: .medium))
-                }
-                .foregroundStyle(isVoiceCancelling ? Color(red: 0.86, green: 0.22, blue: 0.20) : AppTheme.secondaryText)
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-
-            HStack(alignment: .center, spacing: 10) {
-                // Input Box (Gray voice hint INSIDE white box; no mic icon on right)
-                voiceCapableInputBox
-
-                // Condensed Circular Photo Selection Button (after photo is confirmed)
-                if appState.hasConfirmedPhoto {
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 50, height: 50)
-                            .background(
-                                Circle()
-                                    .fill(AppTheme.accentGradient)
-                            )
-                            .shadow(color: AppTheme.accent.opacity(0.28), radius: 10, x: 0, y: 4)
-                    }
-                    .buttonStyle(ScalePressButtonStyle())
-                    .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
-                    .accessibilityLabel("添加更多照片")
-                }
-            }
-        }
-        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: isInputFocused)
-        .animation(.spring(response: 0.30, dampingFraction: 0.78), value: isVoiceRecording)
-        .animation(.easeInOut(duration: 0.20), value: isVoiceCancelling)
-    }
-
-    private var voiceCapableInputBox: some View {
-        let cancelGradient = LinearGradient(
-            colors: [
-                Color(red: 0.92, green: 0.27, blue: 0.25),
-                Color(red: 0.80, green: 0.16, blue: 0.18)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+    private var photoConfirmationOverlay: some View {
+        // Snapshot immutable value-type array once so SwiftUI removal transitions
+        // can NEVER read an empty live `appState.pendingPhotoItems` with a stale count.
+        let items = appState.pendingPhotoItems
+        let pendingCount = items.count
 
         return ZStack {
-            if isVoiceRecording {
-                // Voice Input Active State UI (Turns Red when sliding up into cancel zone)
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(0.22))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: isVoiceCancelling ? "xmark" : "mic.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-
-                    if isVoiceCancelling {
-                        Text("松开取消")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                    } else {
-                        VoiceWaveformView()
-                            .frame(height: 24)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    Text(isVoiceCancelling ? "已进入取消区域" : "松开结束")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.95))
-                }
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .background(isVoiceCancelling ? cancelGradient : AppTheme.accentGradient)
-                .clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
-                .shadow(
-                    color: (isVoiceCancelling ? Color(red: 0.85, green: 0.18, blue: 0.18) : AppTheme.accent).opacity(0.38),
-                    radius: 14,
-                    x: 0,
-                    y: 5
-                )
-                .transition(.scale(scale: 0.96).combined(with: .opacity))
-            } else {
-                // Normal Text Input State UI — Gray voice-input hint INSIDE the white box; NO mic icon on right
-                HStack(spacing: 10) {
-                    TextField(
-                        "",
-                        text: $messageText,
-                        prompt: Text(isInputFocused ? "说点什么，聊聊这张照片..." : "长按输入框可进行语音输入")
-                            .foregroundStyle(Color.gray.opacity(0.78))
-                    )
-                    .focused($isInputFocused)
-                    .font(.system(size: 16))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .tint(AppTheme.accent)
-                    .submitLabel(.send)
-                    .onSubmit {
-                        messageText = ""
-                        isInputFocused = false
-                    }
-
-                    if !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            messageText = ""
-                            isInputFocused = false
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 32, height: 32)
-                                .background(AppTheme.accentGradient)
-                                .clipShape(Circle())
-                        }
-                        .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(AppTheme.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .stroke(
-                            isInputFocused ? AppTheme.accent.opacity(0.7) : AppTheme.subtleBorder,
-                            lineWidth: isInputFocused ? 1.5 : 1
-                        )
-                )
-                .shadow(color: AppTheme.primaryText.opacity(0.06), radius: 10, x: 0, y: 4)
-            }
-        }
-        // When unfocused, intercept Tap (to focus text input) vs Long-Press + Slide Up (to voice record / cancel)
-        .overlay {
-            if !isInputFocused {
-                RoundedRectangle(cornerRadius: 27, style: .continuous)
-                    .fill(Color.clear)
-                    .contentShape(RoundedRectangle(cornerRadius: 27, style: .continuous))
-                    .onTapGesture {
-                        isInputFocused = true
-                    }
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.28)
-                            .sequenced(before: DragGesture(minimumDistance: 0))
-                            .onChanged { value in
-                                switch value {
-                                case .second(true, let drag):
-                                    if !isVoiceRecording {
-                                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                                            isVoiceRecording = true
-                                            isVoiceCancelling = false
-                                        }
-                                    }
-                                    let shouldCancel = (drag?.translation.height ?? 0) < -48
-                                    if shouldCancel != isVoiceCancelling {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        withAnimation(.easeInOut(duration: 0.18)) {
-                                            isVoiceCancelling = shouldCancel
-                                        }
-                                    }
-                                default:
-                                    break
-                                }
-                            }
-                            .onEnded { _ in
-                                if isVoiceRecording {
-                                    UIImpactFeedbackGenerator(style: isVoiceCancelling ? .rigid : .light).impactOccurred()
-                                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                                        isVoiceRecording = false
-                                        isVoiceCancelling = false
-                                    }
-                                }
-                            }
-                    )
-            }
-        }
-    }
-
-    // MARK: - Photo Loading & Confirmation Overlay (Strictly Bounded Width for Any Aspect Ratio)
-
-    private func photoConfirmationOverlay(screenWidth: CGFloat, screenHeight: CGFloat) -> some View {
-        let cardWidth = max(screenWidth - 44, 240)
-        let imageMaxWidth = cardWidth - 40
-        let imageMaxHeight = min(screenHeight * 0.40, 340)
-
-        return ZStack {
-            Color.black.opacity(0.42)
+            Color.black.opacity(0.45)
                 .background(.ultraThinMaterial)
                 .ignoresSafeArea()
 
-            VStack(spacing: 22) {
-                if appState.isLoadingPhoto {
-                    VStack(spacing: 18) {
-                        ProgressView()
-                            .scaleEffect(1.35)
-                            .tint(AppTheme.accent)
+            GeometryReader { geo in
+                let cardWidth = max(geo.size.width - 40, 250)
+                let imageMaxWidth = cardWidth - 36
+                let imageMaxHeight = min(geo.size.height * 0.36, 310)
 
-                        Text("正在加载照片...")
-                            .font(.system(size: 17, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AppTheme.primaryText)
-                    }
-                    .frame(width: min(cardWidth, 300), height: 210)
-                    .background(AppTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: .black.opacity(0.16), radius: 24, y: 12)
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
-                } else if let pending = appState.pendingPhoto {
-                    VStack(spacing: 20) {
-                        VStack(spacing: 6) {
-                            Text("确认聊聊这张照片吗？")
-                                .font(.system(size: 21, weight: .bold, design: .rounded))
+                VStack {
+                    Spacer()
+
+                    if appState.isLoadingPhoto {
+                        VStack(spacing: 16) {
+                            ProgressView()
+                                .scaleEffect(1.35)
+                                .tint(AppTheme.accent)
+
+                            Text("正在读取照片信息...")
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
                                 .foregroundStyle(AppTheme.primaryText)
-                            Text("确认后照片会置顶，随时可以开始对话")
-                                .font(.system(size: 14))
-                                .foregroundStyle(AppTheme.secondaryText)
                         }
+                        .frame(width: min(cardWidth, 290), height: 200)
+                        .background(AppTheme.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.14), radius: 22, y: 10)
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
+                    } else if !items.isEmpty {
+                        let safeIndex = min(max(confirmationPageIndex, 0), items.count - 1)
+                        let previewMeta = items[safeIndex].metadata
 
-                        // Original aspect ratio inside strict width & height bounds (never overflows!)
-                        Image(uiImage: pending)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: imageMaxWidth, maxHeight: imageMaxHeight)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .shadow(color: AppTheme.primaryText.opacity(0.12), radius: 12, y: 6)
-
-                        HStack(spacing: 12) {
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
-                                    appState.pendingPhoto = nil
-                                    selectedPhotoItem = nil
-                                }
-                            } label: {
-                                Text("重新选择")
-                                    .font(.system(size: 16, weight: .semibold))
+                        VStack(spacing: 16) {
+                            VStack(spacing: 5) {
+                                Text(pendingCount == 1 ? "确认聊聊这张照片吗？" : "确认聊聊这 \(pendingCount) 张照片吗？")
+                                    .font(.system(size: 21, weight: .bold, design: .rounded))
                                     .foregroundStyle(AppTheme.primaryText)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 52)
-                                    .background(AppTheme.background)
-                                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                            .stroke(AppTheme.subtleBorder, lineWidth: 1)
-                                    )
-                            }
-                            .buttonStyle(ScalePressButtonStyle())
 
-                            Button {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                confirmSelectedPhoto()
-                            } label: {
-                                Text("确认照片")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 52)
-                                    .background(AppTheme.accentGradient)
-                                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                                    .shadow(color: AppTheme.accent.opacity(0.28), radius: 10, y: 5)
+                                if previewMeta.hasAnyInfo {
+                                    Text(previewMeta.conciseDescription)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(AppTheme.accent)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(2)
+                                } else {
+                                    Text(pendingCount == 1 ? "轻点照片可全屏放大" : "左右滑动切换 · 轻点照片全屏放大")
+                                        .font(.system(size: 14.5))
+                                        .foregroundStyle(AppTheme.secondaryText)
+                                }
                             }
-                            .buttonStyle(ScalePressButtonStyle())
+
+                            if pendingCount == 1, let single = items.first {
+                                Image(uiImage: single.image)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: imageMaxWidth, maxHeight: imageMaxHeight)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .overlay(alignment: .bottomTrailing) {
+                                        Label("放大预览", systemImage: "arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.black.opacity(0.55))
+                                            .clipShape(Capsule())
+                                            .padding(8)
+                                    }
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                            fullScreenPreview = FullScreenPhotoPreview(
+                                                images: [single.image],
+                                                initialIndex: 0,
+                                                syncConfirmationIndex: false
+                                            )
+                                        }
+                                    }
+                            } else {
+                                VStack(spacing: 8) {
+                                    TabView(selection: $confirmationPageIndex) {
+                                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
+                                            Image(uiImage: item.image)
+                                                .resizable()
+                                                .scaledToFit()
+                                                .frame(maxWidth: imageMaxWidth, maxHeight: imageMaxHeight - 16)
+                                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                                .contentShape(Rectangle())
+                                                .onTapGesture {
+                                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                    let allImages = items.map(\.image)
+                                                    withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                                                        fullScreenPreview = FullScreenPhotoPreview(
+                                                            images: allImages,
+                                                            initialIndex: idx,
+                                                            syncConfirmationIndex: true
+                                                        )
+                                                    }
+                                                }
+                                                .tag(idx)
+                                        }
+                                    }
+                                    .tabViewStyle(.page(indexDisplayMode: .never))
+                                    .frame(width: imageMaxWidth, height: imageMaxHeight)
+
+                                    HStack(spacing: 10) {
+                                        Text("\(safeIndex + 1) / \(pendingCount)")
+                                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                            .foregroundStyle(AppTheme.secondaryText)
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 4)
+                                            .background(AppTheme.surfaceMuted)
+                                            .clipShape(Capsule())
+
+                                        Text("点图可全屏放大")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                            .foregroundStyle(AppTheme.accent)
+                                    }
+                                }
+                            }
+
+                            HStack(spacing: 12) {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.spring(response: 0.36, dampingFraction: 0.85)) {
+                                        fullScreenPreview = nil
+                                        appState.pendingPhotoItems = []
+                                        selectedPhotoItems = []
+                                        confirmationPageIndex = 0
+                                    }
+                                } label: {
+                                    Text("重新选择")
+                                        .font(.system(size: 17.5, weight: .semibold))
+                                        .foregroundStyle(AppTheme.primaryText)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 52)
+                                        .background(AppTheme.surfaceMuted)
+                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                }
+                                .buttonStyle(ScalePressButtonStyle())
+
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    fullScreenPreview = nil
+                                    confirmationPageIndex = 0
+                                    isPhotoHeaderCollapsed = false
+                                    appState.confirmPendingPhotosAndAnalyze()
+                                } label: {
+                                    Text(pendingCount == 1 ? "确认照片" : "确认 \(pendingCount) 张")
+                                        .font(.system(size: 17.5, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 52)
+                                        .background(AppTheme.accent)
+                                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                }
+                                .buttonStyle(ScalePressButtonStyle())
+                            }
                         }
+                        .padding(18)
+                        .frame(width: cardWidth)
+                        .background(AppTheme.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.16), radius: 26, y: 12)
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }
-                    .padding(20)
-                    .frame(width: cardWidth)
-                    .background(AppTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: .black.opacity(0.18), radius: 30, y: 14)
-                    .transition(.scale(scale: 0.92).combined(with: .opacity))
+
+                    Spacer()
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .transition(.opacity)
     }
 
-    // MARK: - Vertical Expanded Multi-Photo Gallery Overlay
+    // MARK: - Full-Bleed Vertical Expanded Multi-Photo Gallery Overlay
 
-    private func verticalPhotoGalleryOverlay(screenWidth: CGFloat) -> some View {
-        let itemMaxWidth = max(screenWidth - 44, 220)
-        // Newest photo first so top-of-stack is immediately visible
+    private var verticalPhotoGalleryOverlay: some View {
         let orderedPhotos = Array(appState.confirmedPhotos.reversed())
 
         return ZStack {
-            // Tap dimmed background directly to exit
-            Color.black.opacity(0.72)
-                .background(.ultraThinMaterial)
+            Color.black.opacity(0.86)
                 .ignoresSafeArea()
                 .onTapGesture {
-                    dismissPhotoGallery()
+                    dismissPhotoGallery(animated: true)
                 }
 
-            VStack(spacing: 0) {
-                // Top Bar with optional left exit button + count title
-                HStack {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismissPhotoGallery()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("返回")
-                                .font(.system(size: 16, weight: .medium))
+            GeometryReader { geo in
+                let cardWidth = max(geo.size.width - 40, 220)
+                let cardHeight = cardWidth * 3.0 / 4.0
+
+                VStack(spacing: 0) {
+                    HStack {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            dismissPhotoGallery(animated: true)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 17, weight: .semibold))
+                                Text("返回")
+                                    .font(.system(size: 17, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 15)
+                            .frame(height: 44)
+                            .background(Color.white.opacity(0.18))
+                            .clipShape(Capsule())
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 40)
-                        .background(Color.white.opacity(0.16))
-                        .clipShape(Capsule())
+                        .buttonStyle(ScalePressButtonStyle())
+
+                        Spacer()
+
+                        Text("共 \(appState.confirmedPhotos.count) 张照片")
+                            .font(.system(size: 19, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+
+                        Spacer()
+
+                        Color.clear.frame(width: 84, height: 44)
                     }
-                    .buttonStyle(ScalePressButtonStyle())
+                    .padding(.horizontal, 18)
+                    .padding(.top, 10)
+                    .padding(.bottom, 12)
 
-                    Spacer()
-
-                    Text("共 \(appState.confirmedPhotos.count) 张照片")
-                        .font(.system(size: 17, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-
-                    Spacer()
-
-                    Color.clear.frame(width: 78, height: 40)
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 10)
-                .padding(.bottom, 12)
-
-                // Vertically Fanned Photos
-                ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 18) {
-                        ForEach(orderedPhotos) { item in
-                            Image(uiImage: item.image)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: itemMaxWidth)
-                                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                        .stroke(Color.white.opacity(0.22), lineWidth: 1)
-                                )
-                                .shadow(color: Color.black.opacity(0.32), radius: 16, x: 0, y: 8)
-                                .onTapGesture {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                                        zoomedPhotoItem = item
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 16) {
+                            ForEach(Array(orderedPhotos.enumerated()), id: \.element.id) { index, item in
+                                BoundedFillImage(image: item.image, cornerRadius: 18)
+                                    .frame(width: cardWidth, height: cardHeight)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.30), radius: 14, x: 0, y: 6)
+                                    .opacity(galleryCardsRevealed ? 1.0 : 0.0)
+                                    .scaleEffect(galleryCardsRevealed ? 1.0 : 0.90)
+                                    .offset(y: galleryCardsRevealed ? 0 : -28)
+                                    .animation(
+                                        .spring(response: 0.46, dampingFraction: 0.84)
+                                            .delay(Double(min(index, 8)) * 0.055),
+                                        value: galleryCardsRevealed
+                                    )
+                                    .onTapGesture {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        let allImages = orderedPhotos.map(\.image)
+                                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                                            fullScreenPreview = FullScreenPhotoPreview(
+                                                images: allImages,
+                                                initialIndex: index,
+                                                syncConfirmationIndex: false
+                                            )
+                                        }
                                     }
-                                }
+                            }
                         }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 44)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 8)
-                    .padding(.bottom, 40)
-                    .frame(maxWidth: .infinity)
                 }
             }
         }
-        .interactiveEdgeDismiss(isEnabled: zoomedPhotoItem == nil) {
-            dismissPhotoGallery()
-        }
-    }
-
-    // MARK: - Single Photo Full-Screen Original-Ratio Preview Overlay
-
-    private func singlePhotoPreviewOverlay(item: PhotoCardItem, screenWidth: CGFloat, screenHeight: CGFloat) -> some View {
-        ZStack {
-            // Tap anywhere on the backdrop to exit directly
-            Color.black.opacity(0.92)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    dismissSinglePreview()
-                }
-
-            // Original Aspect Ratio Image (strictly bounded within screen)
-            Image(uiImage: item.image)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: screenWidth - 16, maxHeight: screenHeight - 120)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .shadow(color: Color.black.opacity(0.45), radius: 24, y: 8)
-                .onTapGesture {
-                    dismissSinglePreview()
-                }
-
-            // Optional Top-Left Close/Back Button
-            VStack {
-                HStack {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        dismissSinglePreview()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("返回")
-                                .font(.system(size: 16, weight: .medium))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(height: 40)
-                        .background(Color.white.opacity(0.18))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(ScalePressButtonStyle())
-
-                    Spacer()
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 10)
-
-                Spacer()
+        .onAppear {
+            DispatchQueue.main.async {
+                galleryCardsRevealed = true
             }
         }
-        .interactiveEdgeDismiss {
-            dismissSinglePreview()
+        .interactiveEdgeDismiss(isEnabled: fullScreenPreview == nil) {
+            dismissPhotoGallery(animated: false)
         }
     }
 
-    // MARK: - Actions
+    // MARK: - Helpers & Actions
 
-    private func dismissPhotoGallery() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func showToast(_ text: String) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.85)) {
+            toastMessage = text
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            if toastMessage == text {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    toastMessage = nil
+                }
+            }
+        }
+    }
+
+    private func dismissPhotoGallery(animated: Bool) {
+        if animated {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                isPhotoGalleryExpanded = false
+                galleryCardsRevealed = false
+            }
+        } else {
             isPhotoGalleryExpanded = false
+            galleryCardsRevealed = false
         }
     }
 
-    private func dismissSinglePreview() {
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
-            zoomedPhotoItem = nil
+    private func dismissSinglePreview(animated: Bool) {
+        if animated {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                fullScreenPreview = nil
+            }
+        } else {
+            fullScreenPreview = nil
         }
     }
 
-    private func loadSelectedPhoto(from item: PhotosPickerItem) {
-        isInputFocused = false
-        withAnimation(.easeInOut(duration: 0.22)) {
+    private func loadSelectedPhotos(from items: [PhotosPickerItem]) {
+        dismissKeyboard()
+        confirmationPageIndex = 0
+        withAnimation(.easeInOut(duration: 0.20)) {
             appState.isLoadingPhoto = true
         }
 
         Task {
             let startTime = Date()
-            let data = try? await item.loadTransferable(type: Data.self)
-            let uiImage = data.flatMap { UIImage(data: $0) }
+            var loadedItems: [PendingPhotoItem] = []
+
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let uiImage = UIImage(data: data) {
+                    let meta = await PhotoMetadataExtractor.extract(
+                        from: data,
+                        assetIdentifier: item.itemIdentifier
+                    )
+                    loadedItems.append(PendingPhotoItem(image: uiImage, metadata: meta))
+                }
+            }
 
             let elapsed = Date().timeIntervalSince(startTime)
-            if elapsed < 0.30 {
-                try? await Task.sleep(nanoseconds: UInt64((0.30 - elapsed) * 1_000_000_000))
+            if elapsed < 0.25 {
+                try? await Task.sleep(nanoseconds: UInt64((0.25 - elapsed) * 1_000_000_000))
             }
 
             await MainActor.run {
                 withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
                     appState.isLoadingPhoto = false
-                    appState.pendingPhoto = uiImage
+                    appState.pendingPhotoItems = loadedItems
                 }
-                selectedPhotoItem = nil
+                selectedPhotoItems = []
             }
-        }
-    }
-
-    private func confirmSelectedPhoto() {
-        guard let photo = appState.pendingPhoto else { return }
-        withAnimation(.spring(response: 0.60, dampingFraction: 0.84)) {
-            appState.appendConfirmedPhoto(photo)
-            appState.pendingPhoto = nil
         }
     }
 }
 
-// MARK: - Strictly Bounded Fill Image (Prevents Wide/Landscape Images from Shifting Layout)
+// MARK: - Strictly Bounded Fill Image
 
 private struct BoundedFillImage: View {
     let image: UIImage
@@ -783,26 +1463,5 @@ private struct BoundedFillImage: View {
             )
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-    }
-}
-
-// MARK: - Animated Voice Waveform
-
-private struct VoiceWaveformView: View {
-    private let barCount = 12
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.08)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 4) {
-                ForEach(0..<barCount, id: \.self) { index in
-                    let wave = abs(sin(t * 5.2 + Double(index) * 0.62))
-                    let height = 6 + CGFloat(wave) * 18
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 3.5, height: height)
-                }
-            }
-        }
     }
 }

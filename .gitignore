@@ -1,9 +1,13 @@
-# Xcode
+# Xcode & Apple user/device state
 build/
 DerivedData/
 *.xcuserstate
 *.xcuserdatad/
 xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.xcarchive/
+*.xcresult/
 *.moved-aside
 *.hmap
 *.ipa
@@ -12,27 +16,46 @@ xcuserdata/
 
 # macOS
 .DS_Store
+**/.DS_Store
 
 # Swift Package Manager
 .build/
 .swiftpm/
 
-.commandcode
+# Local IDE / AI agent personal configs
+.commandcode/
+.claude/
+.cursor/
+.vscode/
+.idea/
 
-# Signing material and secrets
+# Signing material, certificates & secrets
 *.p12
+*.p8
 *.cer
+*.pem
+*.key
 *.mobileprovision
+*.provisioningprofile
 *.certSigningRequest
 .env
 .env.*
+*.secret
+*Secret*.plist
+*Secrets*.plist
+GoogleService-Info.plist
 
-# Companion skill user data (real photos and stories, never public)
+# Companion skill & runtime user data (real photos, diaries, stories — never public)
 agent.md
 reports/
 images/
+MemoirMedia/
+Diaries/
+*.docx
 
-skill.md
-
-# Local signing config (personal Team ID)
+# Local signing & API key config (never commit secrets)
 Local.xcconfig
+Secrets.xcconfig
+*.xcconfig
+*Secrets*.swift
+*APIKey*.swift

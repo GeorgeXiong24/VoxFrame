@@ -4,20 +4,23 @@ import Observation
 // MARK: - Design Tokens
 
 enum AppTheme {
-    /// Warm alabaster background gentle on the eyes
-    static let background = Color(red: 0.985, green: 0.975, blue: 0.958)
-    /// Slightly warmer elevated sidebar surface
-    static let sidebarBackground = Color(red: 0.972, green: 0.958, blue: 0.935)
-    /// Soft card surface
-    static let cardSurface = Color.white
-    /// Primary warm sunset orange/amber matching the App Icon
-    static let accent = Color(red: 0.90, green: 0.45, blue: 0.18)
-    static let accentLight = Color(red: 0.96, green: 0.59, blue: 0.28)
-    static let accentSoftFill = Color(red: 0.95, green: 0.50, blue: 0.22).opacity(0.12)
-    /// Deep warm ink matching the App Icon's midnight indigo tones
-    static let primaryText = Color(red: 0.12, green: 0.16, blue: 0.26)
-    static let secondaryText = Color(red: 0.44, green: 0.47, blue: 0.54)
-    static let subtleBorder = Color(red: 0.15, green: 0.18, blue: 0.28).opacity(0.08)
+    /// Warm paper alabaster canvas, calm and restful on elderly eyes
+    static let background = Color(red: 0.976, green: 0.968, blue: 0.952)
+    /// Slightly deeper warm stone for sidebar & secondary surfaces
+    static let sidebarBackground = Color(red: 0.958, green: 0.946, blue: 0.924)
+    /// Subtle warm muted pill/chip fill
+    static let surfaceMuted = Color(red: 0.945, green: 0.932, blue: 0.910)
+    /// Clean elevated paper card surface
+    static let cardSurface = Color(red: 1.0, green: 0.998, blue: 0.992)
+    /// Refined warm persimmon/terracotta accent (restrained, less neon)
+    static let accent = Color(red: 0.84, green: 0.40, blue: 0.17)
+    static let accentLight = Color(red: 0.91, green: 0.50, blue: 0.25)
+    static let accentSoftFill = Color(red: 0.85, green: 0.42, blue: 0.18).opacity(0.11)
+    /// Deep warm charcoal ink for crisp high contrast
+    static let primaryText = Color(red: 0.13, green: 0.15, blue: 0.20)
+    static let secondaryText = Color(red: 0.45, green: 0.45, blue: 0.48)
+    static let subtleBorder = Color(red: 0.16, green: 0.14, blue: 0.12).opacity(0.09)
+    static let cardBorder = Color(red: 0.16, green: 0.14, blue: 0.12).opacity(0.11)
 
     static let accentGradient = LinearGradient(
         colors: [accentLight, accent],
@@ -55,12 +58,12 @@ struct UserProfile {
     }
 }
 
-// MARK: - Chat History Model
+// MARK: - Chat History & Message Models
 
 struct ChatHistoryItem: Identifiable, Equatable {
     let id: UUID
     let title: String
-    let dateText: String // 月/日 e.g. "12/13"
+    let dateText: String // 月/日 e.g. "12/14"
 
     init(id: UUID = UUID(), title: String, dateText: String) {
         self.id = id
@@ -69,15 +72,306 @@ struct ChatHistoryItem: Identifiable, Equatable {
     }
 }
 
+enum ChatRole: String, Codable {
+    case user
+    case assistant
+}
+
+struct ChatMessage: Identifiable, Codable, Equatable {
+    let id: UUID
+    let role: ChatRole
+    var text: String
+    let timestamp: Date
+    /// If non-nil, renders a direct button beneath this AI message to jump straight into that Diary page.
+    var linkedDiaryID: UUID?
+    var isError: Bool
+
+    init(
+        id: UUID = UUID(),
+        role: ChatRole,
+        text: String,
+        timestamp: Date = Date(),
+        linkedDiaryID: UUID? = nil,
+        isError: Bool = false
+    ) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.timestamp = timestamp
+        self.linkedDiaryID = linkedDiaryID
+        self.isError = isError
+    }
+}
+
+// MARK: - Session Memory Notes (Key Facts Recorded by AI)
+
+struct SessionMemoryNotes: Codable, Equatable {
+    var confirmedTime: String = ""
+    var confirmedLocation: String = ""
+    var people: [String] = []
+    var keyFacts: [String] = []
+
+    var isEmpty: Bool {
+        confirmedTime.isEmpty && confirmedLocation.isEmpty && people.isEmpty && keyFacts.isEmpty
+    }
+
+    var compactPromptSummary: String {
+        if isEmpty {
+            return "暂无已确认的重点信息。"
+        }
+        var lines: [String] = []
+        if !confirmedTime.isEmpty { lines.append("拍摄时间：\(confirmedTime)") }
+        if !confirmedLocation.isEmpty { lines.append("拍摄地点：\(confirmedLocation)") }
+        if !people.isEmpty { lines.append("相关人物：\(people.joined(separator: "、"))") }
+        if !keyFacts.isEmpty { lines.append("关键记忆点：\(keyFacts.joined(separator: "；"))") }
+        return lines.joined(separator: "\n")
+    }
+
+    mutating func seedFromEXIFIfEmpty(_ metadataList: [PhotoMetadata]) {
+        if confirmedTime.isEmpty,
+           let firstDate = metadataList.compactMap({ $0.captureDateText }).first(where: { !$0.isEmpty }) {
+            confirmedTime = firstDate
+        }
+        if confirmedLocation.isEmpty,
+           let firstLoc = metadataList.compactMap({ $0.locationText }).first(where: { !$0.isEmpty }) {
+            confirmedLocation = firstLoc
+        }
+    }
+
+    mutating func merge(patch: ExtractedMemoryPatch) {
+        if let time = patch.time?.trimmingCharacters(in: .whitespacesAndNewlines), !time.isEmpty {
+            confirmedTime = time
+        }
+        if let loc = patch.location?.trimmingCharacters(in: .whitespacesAndNewlines), !loc.isEmpty {
+            confirmedLocation = loc
+        }
+        if let newPeople = patch.people {
+            for person in newPeople {
+                let trimmed = person.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty && !people.contains(trimmed) {
+                    people.append(trimmed)
+                }
+            }
+        }
+        if let newFacts = patch.facts {
+            for fact in newFacts {
+                let trimmed = fact.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty && !keyFacts.contains(trimmed) {
+                    keyFacts.append(trimmed)
+                }
+            }
+            if keyFacts.count > 18 {
+                keyFacts = Array(keyFacts.suffix(18))
+            }
+        }
+    }
+}
+
 // MARK: - Confirmed Photo Item
+
+struct PendingPhotoItem: Identifiable {
+    let id: UUID
+    let image: UIImage
+    let metadata: PhotoMetadata
+
+    init(id: UUID = UUID(), image: UIImage, metadata: PhotoMetadata = PhotoMetadata()) {
+        self.id = id
+        self.image = image
+        self.metadata = metadata
+    }
+}
 
 struct PhotoCardItem: Identifiable {
     let id: UUID
     let image: UIImage
+    let filename: String
+    let metadata: PhotoMetadata
 
-    init(id: UUID = UUID(), image: UIImage) {
+    init(
+        id: UUID = UUID(),
+        image: UIImage,
+        filename: String = "",
+        metadata: PhotoMetadata = PhotoMetadata()
+    ) {
         self.id = id
         self.image = image
+        self.filename = filename
+        self.metadata = metadata
+    }
+}
+
+// MARK: - Persisted Session Record
+
+struct ChatSessionRecord: Identifiable, Codable {
+    let id: UUID
+    var title: String
+    var dateText: String
+    var updatedAt: Date
+    var photoFilenames: [String]
+    var photoMetadataList: [PhotoMetadata]
+    var messages: [ChatMessage]
+    var memoryNotes: SessionMemoryNotes
+    var aiQuestionCount: Int
+    var generatedDiaryID: UUID?
+}
+
+// MARK: - Diary Models
+
+struct DiaryRevisionMessage: Identifiable, Codable, Equatable {
+    let id: UUID
+    let role: ChatRole
+    let text: String
+    let timestamp: Date
+
+    init(id: UUID = UUID(), role: ChatRole, text: String, timestamp: Date = Date()) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.timestamp = timestamp
+    }
+}
+
+enum DiarySortOption: String, CaseIterable, Identifiable {
+    case createdNewest = "记录时间（最新）"
+    case createdOldest = "记录时间（最早）"
+    case memoryNewest = "回忆时间（由近到远）"
+    case memoryOldest = "回忆时间（由远到近）"
+
+    var id: String { rawValue }
+
+    var shortLabel: String {
+        switch self {
+        case .createdNewest, .createdOldest: return "记录时间"
+        case .memoryNewest, .memoryOldest: return "回忆时间"
+        }
+    }
+}
+
+struct DiaryEntry: Identifiable, Codable, Equatable {
+    let id: UUID
+    var sourceSessionID: UUID?
+    var title: String
+    var shootingTime: String
+    var location: String
+    var paragraphs: [String]
+    var photoFilenames: [String]
+    var docxFilename: String
+    let createdAt: Date
+    var updatedAt: Date
+    var revisionHistory: [DiaryRevisionMessage]
+
+    var docxURL: URL {
+        LocalMemoirStore.docxURL(for: docxFilename)
+    }
+
+    /// Clean overview title with redundant leading date/time stripped (since time is shown below).
+    var displayShortTitle: String {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTime = shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "·-—–:：,，、"))
+
+        var candidate = trimmedTitle
+
+        // 1. Exact prefix match with shootingTime
+        if !trimmedTime.isEmpty, candidate.hasPrefix(trimmedTime) {
+            let rest = String(candidate.dropFirst(trimmedTime.count))
+                .trimmingCharacters(in: separators)
+            if !rest.isEmpty {
+                return rest
+            }
+        }
+
+        // 2. Common leading Chinese date/season/relative time prefix separated by whitespace (e.g. "2019年秋 西湖漫步")
+        let patterns = [
+            #"^\d{2,4}年(?:\d{1,2}月(?:\d{1,2}[日号]?)?|[春夏秋冬]天?|[春夏秋冬]|初|末|底|春节|国庆|端午|中秋|重阳)?[\s·\-—–:：]+"#,
+            #"^\d{4}[-/.]\d{1,2}(?:[-/.]\d{1,2})?[\s·\-—–:：]+"#,
+            #"^(?:大前年|前年|去年|今年|那年|某个|大概|约)[^\s·\-—–:：]{0,8}[\s·\-—–:：]+"#
+        ]
+        for pattern in patterns {
+            if let range = candidate.range(of: pattern, options: .regularExpression) {
+                let rest = String(candidate[range.upperBound...]).trimmingCharacters(in: separators)
+                if !rest.isEmpty {
+                    candidate = rest
+                    break
+                }
+            }
+        }
+
+        return candidate.isEmpty ? trimmedTitle : candidate
+    }
+
+    /// Best-effort chronological date parsed from `shootingTime` (supports exact dates, seasons, festivals, and relative years).
+    var resolvedMemoryDate: Date {
+        let text = shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return createdAt }
+
+        let cal = Calendar(identifier: .gregorian)
+        let baseComps = cal.dateComponents([.year, .month, .day], from: createdAt)
+        var year: Int? = nil
+        var month: Int? = nil
+        var day: Int? = nil
+
+        // Match 4-digit year (e.g. 2019年 / 2019-10-03)
+        if let yRange = text.range(of: #"(19|20)\d{2}"#, options: .regularExpression),
+           let parsedYear = Int(text[yRange]) {
+            year = parsedYear
+        } else if text.contains("大前年") {
+            year = (baseComps.year ?? 2026) - 3
+        } else if text.contains("前年") {
+            year = (baseComps.year ?? 2026) - 2
+        } else if text.contains("去年") {
+            year = (baseComps.year ?? 2026) - 1
+        } else if text.contains("今年") {
+            year = baseComps.year ?? 2026
+        }
+
+        // Match numeric month (e.g. 10月 or -10- or /10/)
+        if let mRange = text.range(of: #"(?:(?<=年)|(?<=[-/.]))\d{1,2}(?=月|[-/.])"#, options: .regularExpression),
+           let m = Int(text[mRange]), (1...12).contains(m) {
+            month = m
+        } else if let mRange = text.range(of: #"\d{1,2}(?=月)"#, options: .regularExpression),
+                  let m = Int(text[mRange]), (1...12).contains(m) {
+            month = m
+        } else {
+            // Season & festival heuristics
+            if text.contains("春节") || text.contains("过年") || text.contains("元旦") { month = 1 }
+            else if text.contains("元宵") { month = 2 }
+            else if text.contains("春") || text.contains("清明") { month = 4 }
+            else if text.contains("五一") || text.contains("劳动节") { month = 5 }
+            else if text.contains("端午") { month = 6 }
+            else if text.contains("夏") { month = 7 }
+            else if text.contains("中秋") { month = 9 }
+            else if text.contains("国庆") || text.contains("秋") || text.contains("重阳") { month = 10 }
+            else if text.contains("冬") || text.contains("年底") { month = 12 }
+        }
+
+        // Match numeric day (e.g. 15日 / 15号)
+        if let dRange = text.range(of: #"\d{1,2}(?=[日号])"#, options: .regularExpression),
+           let d = Int(text[dRange]), (1...31).contains(d) {
+            day = d
+        } else if let dRange = text.range(of: #"(?<=[-/.])\d{1,2}$"#, options: .regularExpression),
+                  let d = Int(text[dRange]), (1...31).contains(d) {
+            day = d
+        }
+
+        guard let finalYear = year else { return createdAt }
+        var comps = DateComponents()
+        comps.year = finalYear
+        comps.month = month ?? 6
+        comps.day = day ?? 15
+        return cal.date(from: comps) ?? createdAt
+    }
+
+    var fullReadableText: String {
+        var chunks: [String] = [title]
+        if !shootingTime.isEmpty {
+            chunks.append("拍摄时间：\(shootingTime)。")
+        }
+        if !location.isEmpty {
+            chunks.append("地点：\(location)。")
+        }
+        chunks.append(contentsOf: paragraphs)
+        return chunks.joined(separator: "\n")
     }
 }
 
@@ -127,6 +421,7 @@ private enum ProfileStorage {
 // MARK: - App State
 
 @Observable
+@MainActor
 final class AppState {
     // Auth & Onboarding
     var isLoggedIn: Bool = false
@@ -137,23 +432,80 @@ final class AppState {
     // Navigation & Sidebar
     var isSidebarOpen: Bool = false
     var showDiaryView: Bool = false
+    /// When set while `showDiaryView` is true, DiaryView jumps directly into that specific diary.
+    var activeDiaryID: UUID? = nil
     var historyItems: [ChatHistoryItem] = []
     var selectedHistoryID: UUID? = nil
 
-    // Photo Selection & Confirmation Flow (supports stacked multi-photos)
+    // Photo Selection & Confirmation Flow
     var isLoadingPhoto: Bool = false
-    var pendingPhoto: UIImage? = nil
+    var pendingPhotoItems: [PendingPhotoItem] = []
     var confirmedPhotos: [PhotoCardItem] = []
+    /// Tracks whether a full-screen photo preview or gallery overlay is open in MainChatView,
+    /// so ContentView's sidebar edge-swipe does not compete with swiping between photos.
+    var isPhotoOverlayPresented: Bool = false
+
+    var pendingPhotos: [UIImage] {
+        pendingPhotoItems.map { $0.image }
+    }
 
     var hasConfirmedPhoto: Bool {
         !confirmedPhotos.isEmpty
     }
 
+    // Active Conversation & AI State
+    var currentSessionID: UUID = UUID()
+    var messages: [ChatMessage] = []
+    var sessionMemory: SessionMemoryNotes = SessionMemoryNotes()
+    /// Counts how many times AI has asked/inquired in this conversation.
+    /// Requirement 4e: once > 5 (i.e. >= 6), show "差不多就这么多信息了" button above the input box.
+    var aiQuestionCount: Int = 0
+    var isAIThinking: Bool = false
+    var aiThinkingStatusText: String = "正在认真思考..."
+    var isGeneratingDiary: Bool = false
+    var currentSessionDiaryID: UUID? = nil
+    /// When user taps "补充更多信息", temporarily hides the 50/50 bar so they can freely add more details.
+    var isAddingMoreDetails: Bool = false
+
+    // Sidebar History Export State
+    var isExportingSessionDocx: Bool = false
+    var exportStatusText: String = "正在总结聊天记录并生成 Word..."
+
+    // Diary Revisions State
+    var isRevisingDiary: Bool = false
+
+    // Persisted Stores
+    var sessions: [ChatSessionRecord] = []
+    var diaries: [DiaryEntry] = []
+
+    // Retry callback for transient network failures
+    var lastFailedAction: (() -> Void)? = nil
+
+    var hasActiveConversation: Bool {
+        hasConfirmedPhoto || !messages.isEmpty
+    }
+
+    /// Requirement 4e + Update 2: Show 50/50 bar ("差不多就这么多信息" | "补充更多信息") when AI inquiry count > 5.
+    var shouldShowFinishChatButton: Bool {
+        aiQuestionCount > 5 && !isGeneratingDiary && !isAIThinking && !isAddingMoreDetails
+    }
+
+    private static let shortMonthDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "M/d"
+        return f
+    }()
+
     init() {
         let saved = ProfileStorage.load()
         self.isLoggedIn = saved.isLoggedIn
         self.userProfile = saved.profile
+        self.sessions = LocalMemoirStore.loadSessions()
+        self.diaries = LocalMemoirStore.loadDiaries()
+        self.syncHistoryItems()
     }
+
+    // MARK: - Profile Actions
 
     func completeProfileSetup(nickname: String, gender: UserGender, avatar: UIImage?) {
         userProfile.nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -176,17 +528,593 @@ final class AppState {
         }
     }
 
-    func appendConfirmedPhoto(_ image: UIImage) {
-        confirmedPhotos.append(PhotoCardItem(image: image))
+    // MARK: - Conversation Lifecycle
+
+    func confirmPendingPhotosAndAnalyze() {
+        guard !pendingPhotoItems.isEmpty else { return }
+        let incoming = pendingPhotoItems
+        let savedItems: [PhotoCardItem] = incoming.map { pending in
+            let filename = LocalMemoirStore.savePhoto(pending.image, id: pending.id)
+            return PhotoCardItem(
+                id: pending.id,
+                image: pending.image,
+                filename: filename,
+                metadata: pending.metadata
+            )
+        }
+
+        withAnimation(.spring(response: 0.60, dampingFraction: 0.84)) {
+            confirmedPhotos.append(contentsOf: savedItems)
+            pendingPhotoItems = []
+        }
+
+        let newMetadata = savedItems.map { $0.metadata }
+        sessionMemory.seedFromEXIFIfEmpty(newMetadata)
+        persistCurrentSession()
+
+        let imagesToInspect = savedItems.map { $0.image }
+        let targetSessionID = currentSessionID
+        requestInitialPhotoAnalysis(images: imagesToInspect, metadata: newMetadata, sessionID: targetSessionID)
+    }
+
+    private func requestInitialPhotoAnalysis(
+        images: [UIImage],
+        metadata: [PhotoMetadata],
+        sessionID: UUID
+    ) {
+        isAIThinking = true
+        aiThinkingStatusText = "正在仔细看您的照片..."
+        lastFailedAction = nil
+
+        let historySnapshot = messages
+        let userName = userProfile.displayName
+        let userGender = userProfile.gender
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let reply = try await CommandCodeAIService.shared.analyzeUploadedPhotos(
+                    images: images,
+                    metadataList: metadata,
+                    existingHistory: historySnapshot,
+                    userName: userName,
+                    userGender: userGender
+                )
+                guard self.currentSessionID == sessionID else { return }
+                if let patch = reply.extractedMemory {
+                    self.sessionMemory.merge(patch: patch)
+                }
+                let aiMsg = ChatMessage(role: .assistant, text: reply.displayText)
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                    self.isAIThinking = false
+                    self.isAddingMoreDetails = false
+                    self.messages.append(aiMsg)
+                    self.aiQuestionCount += 1
+                }
+                TextToSpeechService.shared.autoSpeakIfEnabled(
+                    id: "msg_\(aiMsg.id.uuidString)",
+                    text: aiMsg.text
+                )
+                self.persistCurrentSession()
+            } catch {
+                guard self.currentSessionID == sessionID else { return }
+                let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                    self.isAIThinking = false
+                    self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
+                }
+                self.lastFailedAction = { [weak self] in
+                    guard let self else { return }
+                    self.removeTrailingErrorMessage()
+                    self.requestInitialPhotoAnalysis(images: images, metadata: metadata, sessionID: sessionID)
+                }
+            }
+        }
+    }
+
+    /// Appends user's message and triggers AI follow-up reply.
+    func commitUserMessage(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        TextToSpeechService.shared.stop()
+        removeTrailingErrorMessage()
+
+        let userMsg = ChatMessage(role: .user, text: trimmed)
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+            messages.append(userMsg)
+        }
+        persistCurrentSession()
+
+        let targetSessionID = currentSessionID
+        requestFollowUpReply(sessionID: targetSessionID)
+    }
+
+    private func requestFollowUpReply(sessionID: UUID) {
+        isAIThinking = true
+        aiThinkingStatusText = "正在认真倾听思考..."
+        lastFailedAction = nil
+
+        let messagesSnapshot = messages
+        let photosSnapshot = confirmedPhotos.map { $0.image }
+        let memorySnapshot = sessionMemory
+        let turnNum = aiQuestionCount
+        let userName = userProfile.displayName
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let reply = try await CommandCodeAIService.shared.sendConversationTurn(
+                    messages: messagesSnapshot,
+                    photos: photosSnapshot,
+                    knownMemory: memorySnapshot,
+                    aiTurnNumber: turnNum,
+                    userName: userName
+                )
+                guard self.currentSessionID == sessionID else { return }
+                if let patch = reply.extractedMemory {
+                    self.sessionMemory.merge(patch: patch)
+                }
+                let aiMsg = ChatMessage(role: .assistant, text: reply.displayText)
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                    self.isAIThinking = false
+                    self.isAddingMoreDetails = false
+                    self.messages.append(aiMsg)
+                    self.aiQuestionCount += 1
+                }
+                TextToSpeechService.shared.autoSpeakIfEnabled(
+                    id: "msg_\(aiMsg.id.uuidString)",
+                    text: aiMsg.text
+                )
+                self.persistCurrentSession()
+            } catch {
+                guard self.currentSessionID == sessionID else { return }
+                let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                    self.isAIThinking = false
+                    self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
+                }
+                self.lastFailedAction = { [weak self] in
+                    guard let self else { return }
+                    self.removeTrailingErrorMessage()
+                    self.requestFollowUpReply(sessionID: sessionID)
+                }
+            }
+        }
+    }
+
+    // MARK: - Diary Generation (.docx + Entry + Direct Jump Link)
+
+    func generateDiaryFromCurrentConversation() {
+        guard !isGeneratingDiary else { return }
+        TextToSpeechService.shared.stop()
+        removeTrailingErrorMessage()
+
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            isGeneratingDiary = true
+        }
+        lastFailedAction = nil
+
+        let sessionID = currentSessionID
+        let messagesSnapshot = messages
+        let memorySnapshot = sessionMemory
+        let photosSnapshot = confirmedPhotos
+        let userName = userProfile.displayName
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let generated = try await CommandCodeAIService.shared.generateDiary(
+                    messages: messagesSnapshot,
+                    knownMemory: memorySnapshot,
+                    photoCount: photosSnapshot.count,
+                    userName: userName
+                )
+
+                let diaryID = UUID()
+                let finalTitle = generated.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "温暖回忆日记"
+                    : generated.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let shootingTime = generated.shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
+                let location = generated.location.trimmingCharacters(in: .whitespacesAndNewlines)
+                let paragraphs = generated.paragraphs
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+
+                let docxFilename = LocalMemoirStore.makeUniqueDocxFilename(for: finalTitle, diaryID: diaryID)
+                let docxURL = LocalMemoirStore.docxURL(for: docxFilename)
+
+                try DocxGenerator.generateDocx(
+                    title: finalTitle,
+                    shootingTime: shootingTime,
+                    location: location,
+                    paragraphs: paragraphs,
+                    images: photosSnapshot.map { $0.image },
+                    destinationURL: docxURL
+                )
+
+                let entry = DiaryEntry(
+                    id: diaryID,
+                    sourceSessionID: sessionID,
+                    title: finalTitle,
+                    shootingTime: shootingTime,
+                    location: location,
+                    paragraphs: paragraphs,
+                    photoFilenames: photosSnapshot.map { $0.filename }.filter { !$0.isEmpty },
+                    docxFilename: docxFilename,
+                    createdAt: Date(),
+                    updatedAt: Date(),
+                    revisionHistory: []
+                )
+
+                self.diaries.insert(entry, at: 0)
+                LocalMemoirStore.saveDiaries(self.diaries)
+
+                guard self.currentSessionID == sessionID else {
+                    self.isGeneratingDiary = false
+                    return
+                }
+
+                self.currentSessionDiaryID = diaryID
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+
+                let doneMsg = ChatMessage(
+                    role: .assistant,
+                    text: "日记已完成！我已经把您讲的这些珍贵回忆和照片都整理成了《\(finalTitle)》并保存好了。",
+                    linkedDiaryID: diaryID
+                )
+                withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+                    self.isGeneratingDiary = false
+                    self.isAddingMoreDetails = false
+                    self.messages.append(doneMsg)
+                }
+                TextToSpeechService.shared.autoSpeakIfEnabled(
+                    id: "msg_\(doneMsg.id.uuidString)",
+                    text: doneMsg.text
+                )
+                self.persistCurrentSession(preferredTitle: finalTitle)
+            } catch {
+                guard self.currentSessionID == sessionID else {
+                    self.isGeneratingDiary = false
+                    return
+                }
+                let friendly = (error as? LocalizedError)?.errorDescription ?? "整理日记时网络稍微慢了一点，点一下我再帮您生成哦。"
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                    self.isGeneratingDiary = false
+                    self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
+                }
+                self.lastFailedAction = { [weak self] in
+                    guard let self else { return }
+                    self.removeTrailingErrorMessage()
+                    self.generateDiaryFromCurrentConversation()
+                }
+            }
+        }
+    }
+
+    // MARK: - Diary Revision (Bottom AI Chat inside Diary Detail)
+
+    func reviseDiary(diaryID: UUID, instruction: String) async {
+        let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = diaries.firstIndex(where: { $0.id == diaryID }) else { return }
+
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+            diaries[index].revisionHistory.append(DiaryRevisionMessage(role: .user, text: trimmed))
+            isRevisingDiary = true
+        }
+        LocalMemoirStore.saveDiaries(diaries)
+
+        let currentSnapshot = diaries[index]
+        let userName = userProfile.displayName
+
+        do {
+            let revised = try await CommandCodeAIService.shared.reviseDiary(
+                currentDiary: currentSnapshot,
+                instruction: trimmed,
+                userName: userName
+            )
+
+            guard let latestIndex = diaries.firstIndex(where: { $0.id == diaryID }) else {
+                isRevisingDiary = false
+                return
+            }
+
+            let newTitle = revised.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? diaries[latestIndex].title
+                : revised.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newTime = revised.shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newLoc = revised.location.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newParagraphs = revised.paragraphs
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+
+            // Regenerate the .docx file cleanly so exported Word file matches the revised diary
+            let oldFilename = diaries[latestIndex].docxFilename
+            var targetFilename = oldFilename
+            if newTitle != diaries[latestIndex].title {
+                targetFilename = LocalMemoirStore.makeUniqueDocxFilename(for: newTitle, diaryID: diaryID)
+            }
+            let photos = diaries[latestIndex].photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
+            try DocxGenerator.generateDocx(
+                title: newTitle,
+                shootingTime: newTime,
+                location: newLoc,
+                paragraphs: newParagraphs.isEmpty ? diaries[latestIndex].paragraphs : newParagraphs,
+                images: photos,
+                destinationURL: LocalMemoirStore.docxURL(for: targetFilename)
+            )
+            if targetFilename != oldFilename {
+                LocalMemoirStore.removeDocx(filename: oldFilename)
+            }
+
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            let revMsg = DiaryRevisionMessage(role: .assistant, text: revised.reply)
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+                diaries[latestIndex].title = newTitle
+                diaries[latestIndex].shootingTime = newTime
+                diaries[latestIndex].location = newLoc
+                if !newParagraphs.isEmpty {
+                    diaries[latestIndex].paragraphs = newParagraphs
+                }
+                diaries[latestIndex].docxFilename = targetFilename
+                diaries[latestIndex].updatedAt = Date()
+                diaries[latestIndex].revisionHistory.append(revMsg)
+                isRevisingDiary = false
+            }
+            TextToSpeechService.shared.autoSpeakIfEnabled(
+                id: "rev_\(revMsg.id.uuidString)",
+                text: revMsg.text
+            )
+            LocalMemoirStore.saveDiaries(diaries)
+        } catch {
+            let friendly = (error as? LocalizedError)?.errorDescription ?? "刚才修改时网络有点慢，您可以再说一次让我试试哦。"
+            if let latestIndex = diaries.firstIndex(where: { $0.id == diaryID }) {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                    diaries[latestIndex].revisionHistory.append(
+                        DiaryRevisionMessage(role: .assistant, text: friendly)
+                    )
+                    isRevisingDiary = false
+                }
+                LocalMemoirStore.saveDiaries(diaries)
+            } else {
+                isRevisingDiary = false
+            }
+        }
+    }
+
+    func beginAddingMoreDetails() {
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            isAddingMoreDetails = true
+        }
+    }
+
+    func deleteSession(id: UUID) {
+        if let idx = sessions.firstIndex(where: { $0.id == id }) {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                sessions.remove(at: idx)
+                syncHistoryItems()
+            }
+            LocalMemoirStore.saveSessions(sessions)
+        }
+        if currentSessionID == id {
+            startNewConversation()
+        }
+    }
+
+    /// Summarizes a historical chat session directly into a `.docx` file for forwarding/exporting.
+    func exportSessionAsDocx(sessionID: UUID) async throws -> URL {
+        guard let record = sessions.first(where: { $0.id == sessionID }) else {
+            throw AIServiceError.invalidResponse
+        }
+
+        // If this session already generated a diary whose .docx exists, ensure & return it,
+        // OR summarize freshly if there are newer messages since then.
+        if let existingDiaryID = record.generatedDiaryID,
+           let existingDiary = diaries.first(where: { $0.id == existingDiaryID }),
+           let existingURL = ensureDocxURL(for: existingDiary.id),
+           existingDiary.updatedAt >= record.updatedAt {
+            return existingURL
+        }
+
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isExportingSessionDocx = true
+            exportStatusText = "正在总结聊天记录并生成 Word 文档..."
+        }
+        defer {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isExportingSessionDocx = false
+            }
+        }
+
+        let photos = record.photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
+        let generated = try await CommandCodeAIService.shared.generateDiary(
+            messages: record.messages,
+            knownMemory: record.memoryNotes,
+            photoCount: photos.count,
+            userName: userProfile.displayName
+        )
+
+        let exportID = UUID()
+        let finalTitle = generated.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? record.title
+            : generated.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shootingTime = generated.shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
+        let location = generated.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let paragraphs = generated.paragraphs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let filename = LocalMemoirStore.makeUniqueDocxFilename(for: finalTitle, diaryID: exportID)
+        let destinationURL = LocalMemoirStore.docxURL(for: filename)
+
+        try DocxGenerator.generateDocx(
+            title: finalTitle,
+            shootingTime: shootingTime,
+            location: location,
+            paragraphs: paragraphs.isEmpty ? [record.title] : paragraphs,
+            images: photos,
+            destinationURL: destinationURL
+        )
+        return destinationURL
+    }
+
+    /// Guarantees the `.docx` file for a diary exists on disk before forwarding/sharing.
+    func ensureDocxURL(for diaryID: UUID) -> URL? {
+        guard let entry = diaries.first(where: { $0.id == diaryID }) else { return nil }
+        let url = entry.docxURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        let photos = entry.photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
+        do {
+            return try DocxGenerator.generateDocx(
+                title: entry.title,
+                shootingTime: entry.shootingTime,
+                location: entry.location,
+                paragraphs: entry.paragraphs,
+                images: photos,
+                destinationURL: url
+            )
+        } catch {
+            return nil
+        }
+    }
+
+    func deleteDiary(id: UUID) {
+        if let idx = diaries.firstIndex(where: { $0.id == id }) {
+            LocalMemoirStore.removeDocx(filename: diaries[idx].docxFilename)
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                diaries.remove(at: idx)
+                if activeDiaryID == id {
+                    activeDiaryID = nil
+                }
+            }
+            LocalMemoirStore.saveDiaries(diaries)
+        }
+    }
+
+    // MARK: - Navigation Helpers
+
+    func openDiaryDirectly(id: UUID) {
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+            isSidebarOpen = false
+            activeDiaryID = id
+            showDiaryView = true
+        }
+    }
+
+    func openDiaryList() {
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
+            activeDiaryID = nil
+            showDiaryView = true
+        }
+    }
+
+    func loadSession(id: UUID) {
+        guard let record = sessions.first(where: { $0.id == id }) else { return }
+        TextToSpeechService.shared.stop()
+
+        let restoredPhotos: [PhotoCardItem] = record.photoFilenames.enumerated().compactMap { idx, name in
+            guard let img = LocalMemoirStore.loadPhoto(filename: name) else { return nil }
+            let meta = idx < record.photoMetadataList.count ? record.photoMetadataList[idx] : PhotoMetadata()
+            return PhotoCardItem(image: img, filename: name, metadata: meta)
+        }
+
+        withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) {
+            currentSessionID = record.id
+            selectedHistoryID = record.id
+            confirmedPhotos = restoredPhotos
+            pendingPhotoItems = []
+            isLoadingPhoto = false
+            messages = record.messages
+            sessionMemory = record.memoryNotes
+            aiQuestionCount = record.aiQuestionCount
+            currentSessionDiaryID = record.generatedDiaryID
+            isAddingMoreDetails = false
+            isAIThinking = false
+            isGeneratingDiary = false
+            lastFailedAction = nil
+            isSidebarOpen = false
+        }
     }
 
     func startNewConversation() {
-        withAnimation(.spring(response: 0.52, dampingFraction: 0.84)) {
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.60, dampingFraction: 0.84)) {
+            currentSessionID = UUID()
             selectedHistoryID = nil
             confirmedPhotos = []
-            pendingPhoto = nil
+            pendingPhotoItems = []
             isLoadingPhoto = false
+            messages = []
+            sessionMemory = SessionMemoryNotes()
+            aiQuestionCount = 0
+            currentSessionDiaryID = nil
+            isAddingMoreDetails = false
+            isAIThinking = false
+            isGeneratingDiary = false
+            lastFailedAction = nil
             isSidebarOpen = false
+        }
+    }
+
+    // MARK: - Session Persistence Helpers
+
+    private func removeTrailingErrorMessage() {
+        if messages.last?.isError == true {
+            messages.removeLast()
+        }
+    }
+
+    private func persistCurrentSession(preferredTitle: String? = nil) {
+        guard hasActiveConversation else { return }
+
+        let resolvedTitle: String = {
+            if let preferredTitle, !preferredTitle.isEmpty {
+                return preferredTitle
+            }
+            if !sessionMemory.confirmedTime.isEmpty && !sessionMemory.confirmedLocation.isEmpty {
+                return "\(sessionMemory.confirmedTime) \(sessionMemory.confirmedLocation)"
+            }
+            if let firstUser = messages.first(where: { $0.role == .user }) {
+                return String(firstUser.text.prefix(16))
+            }
+            if !sessionMemory.confirmedLocation.isEmpty {
+                return "\(sessionMemory.confirmedLocation)回忆"
+            }
+            return confirmedPhotos.count > 1 ? "分享了 \(confirmedPhotos.count) 张照片" : "照片回忆对话"
+        }()
+
+        let now = Date()
+        let record = ChatSessionRecord(
+            id: currentSessionID,
+            title: resolvedTitle,
+            dateText: Self.shortMonthDayFormatter.string(from: now),
+            updatedAt: now,
+            photoFilenames: confirmedPhotos.map { $0.filename }.filter { !$0.isEmpty },
+            photoMetadataList: confirmedPhotos.map { $0.metadata },
+            messages: messages.filter { !$0.isError },
+            memoryNotes: sessionMemory,
+            aiQuestionCount: aiQuestionCount,
+            generatedDiaryID: currentSessionDiaryID
+        )
+
+        if let idx = sessions.firstIndex(where: { $0.id == currentSessionID }) {
+            sessions.remove(at: idx)
+        }
+        sessions.insert(record, at: 0)
+        selectedHistoryID = currentSessionID
+        syncHistoryItems()
+        LocalMemoirStore.saveSessions(sessions)
+    }
+
+    private func syncHistoryItems() {
+        historyItems = sessions.map {
+            ChatHistoryItem(id: $0.id, title: $0.title, dateText: $0.dateText)
         }
     }
 }

@@ -34,21 +34,22 @@ struct LoginView: View {
                     Image("AppBrandIcon")
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 112, height: 112)
-                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .frame(width: 124, height: 124)
+                        .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
                         .shadow(color: AppTheme.primaryText.opacity(0.16), radius: 22, x: 0, y: 12)
                         .scaleEffect(appearAnimation ? 1.0 : 0.88)
                         .opacity(appearAnimation ? 1.0 : 0.0)
 
-                    VStack(spacing: 10) {
+                    VStack(spacing: 12) {
                         Text("照片聊天回忆录")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                            .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
 
                         Text("选一张珍藏的照片，慢慢聊起温暖往事")
-                            .font(.system(size: 16, weight: .regular))
+                            .font(.system(size: 19, weight: .regular))
                             .foregroundStyle(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
+                            .padding(.horizontal, 20)
                     }
                     .opacity(appearAnimation ? 1.0 : 0.0)
                     .offset(y: appearAnimation ? 0 : 12)
@@ -67,15 +68,15 @@ struct LoginView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "person.fill")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(size: 21, weight: .semibold))
                             Text("游客模式进入")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(size: 21, weight: .semibold))
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 58)
+                        .frame(height: 64)
                         .background(AppTheme.accentGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .shadow(color: AppTheme.accent.opacity(0.32), radius: 14, x: 0, y: 8)
                     }
                     .buttonStyle(ScalePressButtonStyle())
@@ -86,7 +87,7 @@ struct LoginView: View {
                             .fill(AppTheme.subtleBorder)
                             .frame(height: 1)
                         Text("其他登录方式")
-                            .font(.system(size: 13))
+                            .font(.system(size: 15))
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
                         Rectangle()
                             .fill(AppTheme.subtleBorder)
@@ -108,9 +109,9 @@ struct LoginView: View {
                             }
                         } label: {
                             Image(systemName: "apple.logo")
-                                .font(.system(size: 24, weight: .medium))
+                                .font(.system(size: 28, weight: .medium))
                                 .foregroundStyle(.white)
-                                .frame(width: 58, height: 58)
+                                .frame(width: 64, height: 64)
                                 .background(Color.black)
                                 .clipShape(Circle())
                                 .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 5)
@@ -119,7 +120,7 @@ struct LoginView: View {
                         .accessibilityLabel("使用 Apple 账号登录")
 
                         Text("Apple 账号")
-                            .font(.system(size: 12))
+                            .font(.system(size: 15))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
                 }

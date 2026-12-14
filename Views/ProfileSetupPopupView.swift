@@ -49,12 +49,12 @@ struct ProfileSetupPopupView: View {
             VStack(spacing: 24) {
                 // Header with close button
                 HStack {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         Text(titleText)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
                         Text(subtitleText)
-                            .font(.system(size: 14))
+                            .font(.system(size: 16))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
 
@@ -64,9 +64,9 @@ struct ProfileSetupPopupView: View {
                         dismissPopup()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(AppTheme.secondaryText)
-                            .frame(width: 34, height: 34)
+                            .frame(width: 38, height: 38)
                             .background(AppTheme.background)
                             .clipShape(Circle())
                     }
@@ -117,7 +117,7 @@ struct ProfileSetupPopupView: View {
                         }
 
                         Text(avatarImage == nil ? "点击上传个人头像" : "点击更换头像")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
                     }
                 }
@@ -136,9 +136,9 @@ struct ProfileSetupPopupView: View {
                 }
 
                 // Nickname Input (Explicit dark text + visible placeholder regardless of system Dark Mode)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     Text("姓名 / 昵称")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(AppTheme.primaryText)
 
                     TextField(
@@ -148,15 +148,15 @@ struct ProfileSetupPopupView: View {
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
                     )
                     .focused($isNicknameFocused)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(AppTheme.primaryText)
                     .tint(AppTheme.accent)
                     .padding(.horizontal, 16)
-                    .frame(height: 52)
+                    .frame(height: 58)
                     .background(AppTheme.background)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(
                                 showNameWarning
                                 ? Color.red.opacity(0.65)
@@ -173,7 +173,7 @@ struct ProfileSetupPopupView: View {
 
                     if showNameWarning {
                         Text("请先填写您的姓名或昵称哦")
-                            .font(.system(size: 13))
+                            .font(.system(size: 15))
                             .foregroundStyle(Color.red.opacity(0.85))
                             .transition(.opacity)
                     }
@@ -182,7 +182,7 @@ struct ProfileSetupPopupView: View {
                 // Gender Selection
                 VStack(alignment: .leading, spacing: 10) {
                     Text("性别")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(AppTheme.primaryText)
 
                     HStack(spacing: 10) {
@@ -196,13 +196,13 @@ struct ProfileSetupPopupView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: gender.symbolName)
-                                        .font(.system(size: 15, weight: .medium))
+                                        .font(.system(size: 17, weight: .medium))
                                     Text(gender.rawValue)
-                                        .font(.system(size: 16, weight: isSelected ? .semibold : .medium))
+                                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
                                 }
                                 .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 46)
+                                .frame(height: 52)
                                 .background(
                                     Group {
                                         if isSelected {
@@ -212,9 +212,9 @@ struct ProfileSetupPopupView: View {
                                         }
                                     }
                                 )
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
                                         .stroke(isSelected ? Color.clear : AppTheme.subtleBorder, lineWidth: 1)
                                 )
                             }
@@ -256,12 +256,12 @@ struct ProfileSetupPopupView: View {
                     }
                 } label: {
                     Text(primaryButtonText)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 54)
+                        .frame(height: 60)
                         .background(AppTheme.accentGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .shadow(color: AppTheme.accent.opacity(0.28), radius: 12, y: 6)
                 }
                 .buttonStyle(ScalePressButtonStyle())

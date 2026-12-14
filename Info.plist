@@ -53,5 +53,7 @@
 	<string>需要访问相册，方便您挑选照片和我聊天、记录回忆。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>需要语音识别，方便把您说的话转成文字。</string>
+	<key>CommandCodeAPIKey</key>
+	<string>$(COMMANDCODE_API_KEY)</string>
 </dict>
 </plist>

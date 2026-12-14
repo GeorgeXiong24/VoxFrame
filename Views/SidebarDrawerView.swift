@@ -2,22 +2,22 @@ import SwiftUI
 
 struct SidebarDrawerView: View {
     @Bindable var appState: AppState
-    /// Interactive drag translation while opening from the left edge or closing
-    var interactiveOffset: CGFloat = 0
+    let drawerOffset: CGFloat
+    let progress: CGFloat
+
+    @State private var pendingDeleteItem: ChatHistoryItem? = nil
+    @State private var sharedFileItem: ShareableFileItem? = nil
+    @State private var exportErrorMessage: String? = nil
 
     var body: some View {
         GeometryReader { geo in
-            // 4/5 (80%) to 5/6 (83.3%) of screen width
             let drawerWidth = geo.size.width * 0.82
-            let baseOffset: CGFloat = appState.isSidebarOpen ? 0 : -drawerWidth
-            let clampedOffset = min(0, max(-drawerWidth, baseOffset + interactiveOffset))
-            let progress = max(0, min(1, 1 + (clampedOffset / drawerWidth)))
 
             ZStack(alignment: .leading) {
-                // Dimmed backdrop
+                // Smooth proportional dimmed backdrop extending seamlessly edge-to-edge
                 if progress > 0.001 {
                     Color.black
-                        .opacity(0.34 * progress)
+                        .opacity(0.28 * progress)
                         .ignoresSafeArea()
                         .onTapGesture {
                             closeSidebar()
@@ -27,16 +27,14 @@ struct SidebarDrawerView: View {
                 // Drawer Panel
                 ZStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 0) {
-                        // Top Diary Button ("日记")
                         diaryButton
-                            .padding(.horizontal, 20)
+                            .padding(.horizontal, 16)
                             .padding(.top, 14)
-                            .padding(.bottom, 18)
+                            .padding(.bottom, 22)
 
-                        // History Section Header
                         HStack {
-                            Text("历史记录")
-                                .font(.system(size: 14, weight: .semibold))
+                            Text("历史对话")
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(AppTheme.secondaryText)
 
                             Spacer()
@@ -45,199 +43,288 @@ struct SidebarDrawerView: View {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 appState.startNewConversation()
                             } label: {
-                                HStack(spacing: 4) {
+                                HStack(spacing: 5) {
                                     Image(systemName: "plus")
-                                        .font(.system(size: 12, weight: .bold))
+                                        .font(.system(size: 13.5, weight: .semibold))
                                     Text("新对话")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 15.5, weight: .semibold))
                                 }
                                 .foregroundStyle(AppTheme.accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 7)
                                 .background(AppTheme.accentSoftFill)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.bottom, 10)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 12)
 
-                        // Scrollable History List (Title + Date M/d) or Empty State
                         if appState.historyItems.isEmpty {
                             VStack(spacing: 10) {
                                 Spacer()
                                 Image(systemName: "clock.arrow.circlepath")
-                                    .font(.system(size: 28, weight: .light))
-                                    .foregroundStyle(AppTheme.secondaryText.opacity(0.45))
+                                    .font(.system(size: 32, weight: .light))
+                                    .foregroundStyle(AppTheme.secondaryText.opacity(0.42))
                                 Text("暂无历史对话")
-                                    .font(.system(size: 15))
+                                    .font(.system(size: 17))
                                     .foregroundStyle(AppTheme.secondaryText.opacity(0.75))
                                 Spacer()
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.bottom, 112)
+                            .padding(.bottom, 124)
                         } else {
+                            // Use VStack (not LazyVStack) so UIKit contextMenu preview dismissal never stutters or jumps
                             ScrollView(.vertical, showsIndicators: false) {
-                                LazyVStack(spacing: 6) {
+                                VStack(spacing: 10) {
                                     ForEach(appState.historyItems) { item in
                                         historyRow(item)
                                     }
                                 }
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 16)
                                 .padding(.top, 2)
-                                // Extra bottom padding so the final item can also scroll cleanly above the user bar
-                                .padding(.bottom, 112)
+                                .padding(.bottom, 128)
                             }
                         }
                     }
 
-                    // Bottom Pinned User Profile with Smooth Surrounding Fade / Soft Dimming
                     bottomUserProfileOverlay
                 }
                 .frame(width: drawerWidth)
                 .frame(maxHeight: .infinity)
                 .background(AppTheme.sidebarBackground.ignoresSafeArea())
-                .shadow(color: Color.black.opacity(0.18 * progress), radius: 26, x: 8, y: 0)
-                .offset(x: clampedOffset)
+                .shadow(color: Color.black.opacity(0.16 * progress), radius: 24, x: 6, y: 0)
+                .offset(x: drawerOffset)
+
+                // Summarizing & Exporting .docx Overlay
+                if appState.isExportingSessionDocx {
+                    ZStack {
+                        Color.black.opacity(0.36)
+                            .ignoresSafeArea()
+                        VStack(spacing: 14) {
+                            ProgressView()
+                                .scaleEffect(1.25)
+                                .tint(AppTheme.accent)
+                            Text(appState.exportStatusText)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 22)
+                        .background(AppTheme.cardSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .stroke(AppTheme.cardBorder, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.14), radius: 20, y: 8)
+                        .padding(.horizontal, 36)
+                    }
+                    .transition(.opacity)
+                    .zIndex(90)
+                }
             }
-            .allowsHitTesting(appState.isSidebarOpen || interactiveOffset > 0)
+            .allowsHitTesting(progress > 0.01)
+        }
+        .sheet(item: $sharedFileItem) { item in
+            ShareSheetView(items: [item.url])
+        }
+        .alert("删除历史对话", isPresented: Binding(
+            get: { pendingDeleteItem != nil },
+            set: { if !$0 { pendingDeleteItem = nil } }
+        )) {
+            Button("取消", role: .cancel) {
+                pendingDeleteItem = nil
+            }
+            Button("删除", role: .destructive) {
+                if let item = pendingDeleteItem {
+                    appState.deleteSession(id: item.id)
+                }
+                pendingDeleteItem = nil
+            }
+        } message: {
+            Text("确定要删除「\(pendingDeleteItem?.title ?? "")」这条历史对话吗？删除后无法恢复。")
+        }
+        .alert("导出提示", isPresented: Binding(
+            get: { exportErrorMessage != nil },
+            set: { if !$0 { exportErrorMessage = nil } }
+        )) {
+            Button("好的", role: .cancel) { exportErrorMessage = nil }
+        } message: {
+            Text(exportErrorMessage ?? "")
         }
     }
 
-    // MARK: - Top "日记" Button
+    // MARK: - Top "日记" Button (Restrained Warm Editorial Card)
 
     private var diaryButton: some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
-                appState.showDiaryView = true
-            }
+            appState.openDiaryList()
         } label: {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 13, style: .continuous)
-                        .fill(AppTheme.accentGradient)
-                        .frame(width: 44, height: 44)
+                        .fill(AppTheme.accentSoftFill)
+                        .frame(width: 46, height: 46)
                     Image(systemName: "book.closed.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("日记")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                    Text("我的日记")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
-                    Text("回顾珍藏的回忆日记")
-                        .font(.system(size: 12))
+                    Text(appState.diaries.isEmpty ? "珍藏整理好的回忆" : "共 \(appState.diaries.count) 篇回忆日记")
+                        .font(.system(size: 13.5))
                         .foregroundStyle(AppTheme.secondaryText)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.secondaryText.opacity(0.75))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 13)
             .background(AppTheme.cardSurface)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(AppTheme.subtleBorder, lineWidth: 1)
+                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
             )
-            .shadow(color: AppTheme.primaryText.opacity(0.05), radius: 10, x: 0, y: 4)
+            .shadow(color: Color.black.opacity(0.03), radius: 6, x: 0, y: 2)
         }
         .buttonStyle(ScalePressButtonStyle())
     }
 
-    // MARK: - History Row
+    // MARK: - Bordered History Row (Preserves Crisp Card Border During Context Menu Lift & Smooth Dismiss)
 
     private func historyRow(_ item: ChatHistoryItem) -> some View {
         let isSelected = appState.selectedHistoryID == item.id
+        let cardShape = RoundedRectangle(cornerRadius: 15, style: .continuous)
 
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            appState.selectedHistoryID = item.id
-            closeSidebar()
-        } label: {
-            HStack(spacing: 12) {
-                Text(item.title)
-                    .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .lineLimit(1)
+        return HStack(spacing: 12) {
+            Text(item.title)
+                .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(AppTheme.primaryText)
+                .lineLimit(1)
 
-                Spacer(minLength: 8)
+            Spacer(minLength: 8)
 
-                Text(item.dateText)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(AppTheme.secondaryText)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isSelected ? AppTheme.accentSoftFill : Color.clear)
-            )
+            Text(item.dateText)
+                .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                .foregroundStyle(isSelected ? AppTheme.accent : AppTheme.secondaryText)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            cardShape
+                .fill(isSelected ? Color(red: 0.99, green: 0.945, blue: 0.912) : AppTheme.cardSurface)
+        )
+        .overlay(
+            cardShape
+                .strokeBorder(
+                    isSelected ? AppTheme.accent.opacity(0.38) : AppTheme.cardBorder,
+                    lineWidth: isSelected ? 1.2 : 1
+                )
+        )
+        .clipShape(cardShape)
+        .contentShape(cardShape)
+        .contentShape(.contextMenuPreview, cardShape)
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            appState.loadSession(id: item.id)
+        }
+        .contextMenu {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task {
+                    do {
+                        let url = try await appState.exportSessionAsDocx(sessionID: item.id)
+                        await MainActor.run {
+                            sharedFileItem = ShareableFileItem(url: url)
+                        }
+                    } catch {
+                        await MainActor.run {
+                            exportErrorMessage = (error as? LocalizedError)?.errorDescription
+                                ?? "整理聊天记录时网络稍微慢了一点，请再试一次哦。"
+                        }
+                    }
+                }
+            } label: {
+                Label("转发（整理为 Word 导出）", systemImage: "square.and.arrow.up")
+            }
+
+            Button(role: .destructive) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                pendingDeleteItem = item
+            } label: {
+                Label("删除这条记录", systemImage: "trash")
+            }
+        }
     }
 
-    // MARK: - Bottom User Profile + Soft Dimming Halo
+    // MARK: - Bottom User Profile
 
     private var bottomUserProfileOverlay: some View {
         ZStack(alignment: .bottom) {
-            // Soft, comfortable gradual dimming veil so overlapping history items never clash
             LinearGradient(
                 stops: [
                     .init(color: AppTheme.sidebarBackground.opacity(0.0), location: 0.0),
-                    .init(color: AppTheme.sidebarBackground.opacity(0.55), location: 0.28),
-                    .init(color: Color(red: 0.925, green: 0.900, blue: 0.865).opacity(0.92), location: 0.62),
-                    .init(color: Color(red: 0.895, green: 0.865, blue: 0.825).opacity(0.98), location: 1.0)
+                    .init(color: AppTheme.sidebarBackground.opacity(0.82), location: 0.40),
+                    .init(color: AppTheme.sidebarBackground, location: 1.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 152)
+            .frame(height: 140)
             .allowsHitTesting(false)
 
-            // Tappable User Profile Box -> opens smooth Profile Edit Pop-up
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
                     appState.showProfileEditor = true
                 }
             } label: {
-                HStack(spacing: 14) {
+                HStack(spacing: 13) {
                     userAvatarView
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(appState.userProfile.displayName)
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .font(.system(size: 19, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
                             .lineLimit(1)
 
-                        Text("\(appState.userProfile.gender.rawValue) · 点击编辑资料")
-                            .font(.system(size: 12, weight: .medium))
+                        Text("\(appState.userProfile.gender.rawValue) · 编辑资料")
+                            .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
 
                     Spacer()
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(AppTheme.secondaryText.opacity(0.75))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(red: 0.905, green: 0.878, blue: 0.840).opacity(0.76))
-                        .shadow(color: Color(red: 0.20, green: 0.16, blue: 0.12).opacity(0.10), radius: 16, x: 0, y: 2)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(AppTheme.cardSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
                 )
             }
             .buttonStyle(ScalePressButtonStyle())
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }
     }
@@ -250,30 +337,22 @@ struct SidebarDrawerView: View {
                 .scaledToFill()
                 .frame(width: 48, height: 48)
                 .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .stroke(Color.white.opacity(0.9), lineWidth: 2)
-                )
-                .shadow(color: Color.black.opacity(0.10), radius: 6, y: 2)
+                .overlay(Circle().stroke(AppTheme.cardBorder, lineWidth: 1))
         } else {
             ZStack {
                 Circle()
-                    .fill(AppTheme.accentGradient)
+                    .fill(AppTheme.accentSoftFill)
                     .frame(width: 48, height: 48)
                 Text(String(appState.userProfile.displayName.prefix(1)))
                     .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(AppTheme.accent)
             }
-            .overlay(
-                Circle()
-                    .stroke(Color.white.opacity(0.9), lineWidth: 2)
-            )
-            .shadow(color: AppTheme.accent.opacity(0.24), radius: 6, y: 2)
+            .overlay(Circle().stroke(AppTheme.accent.opacity(0.20), lineWidth: 1))
         }
     }
 
     private func closeSidebar() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
+        withAnimation(.interactiveSpring(response: 0.34, dampingFraction: 0.88, blendDuration: 0.08)) {
             appState.isSidebarOpen = false
         }
     }
