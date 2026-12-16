@@ -11,6 +11,8 @@
 		1B0000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000002 /* ContentView.swift */; };
 		1B0000000000000000000003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000005 /* PrivacyInfo.xcprivacy */; };
 		1B0000000000000000000004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000007 /* Assets.xcassets */; };
+		1B0000000000000000000005 /* sherpa-onnx in Frameworks */ = {isa = PBXBuildFile; productRef = 230000000000000000000002 /* sherpa-onnx */; };
+		1B0000000000000000000006 /* TTSModels in Resources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000009 /* TTSModels */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +23,7 @@
 		1A0000000000000000000006 /* PhotoChatMemoir.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PhotoChatMemoir.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		1A0000000000000000000008 /* Local.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.xcconfig; sourceTree = "<group>"; };
+		1A0000000000000000000009 /* TTSModels */ = {isa = PBXFileReference; lastKnownFileType = folder; path = TTSModels; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +36,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1B0000000000000000000005 /* sherpa-onnx in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -48,6 +52,7 @@
 				1A0000000000000000000005 /* PrivacyInfo.xcprivacy */,
 				1A0000000000000000000007 /* Assets.xcassets */,
 				1A0000000000000000000008 /* Local.xcconfig */,
+				1A0000000000000000000009 /* TTSModels */,
 				1C0000000000000000000002 /* Products */,
 				1D84FE5130CEB1E3004357F7 /* Models */,
 				1D84FE5430CEB202004357F7 /* Views */,
@@ -82,6 +87,9 @@
 				1D84FE5430CEB202004357F7 /* Views */,
 			);
 			name = PhotoChatMemoir;
+			packageProductDependencies = (
+				230000000000000000000002 /* sherpa-onnx */,
+			);
 			productName = PhotoChatMemoir;
 			productReference = 1A0000000000000000000006 /* PhotoChatMemoir.app */;
 			productType = "com.apple.product-type.application";
@@ -112,6 +120,9 @@
 			);
 			mainGroup = 1C0000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				230000000000000000000001 /* XCRemoteSwiftPackageReference "sherpa-onnx" */,
+			);
 			productRefGroup = 1C0000000000000000000002 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -128,6 +139,7 @@
 			files = (
 				1B0000000000000000000003 /* PrivacyInfo.xcprivacy in Resources */,
 				1B0000000000000000000004 /* Assets.xcassets in Resources */,
+				1B0000000000000000000006 /* TTSModels in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -327,6 +339,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		230000000000000000000001 /* XCRemoteSwiftPackageReference "sherpa-onnx" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/k2-fsa/sherpa-onnx";
+			requirement = {
+				kind = exactVersion;
+				version = 2.0.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		230000000000000000000002 /* sherpa-onnx */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 230000000000000000000001 /* XCRemoteSwiftPackageReference "sherpa-onnx" */;
+			productName = "sherpa-onnx";
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 1E0000000000000000000001 /* Project object */;
 }

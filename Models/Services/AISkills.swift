@@ -143,33 +143,89 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 5: Spoken Voice Transcript Correction (Dialect & Typo Proofreader)
+    // MARK: - Skill 5A: Proactive Voice Transcript Inspection & Clarifying Question
 
-    /// Used inside the enlarged voice confirmation popup when the user holds to tell AI what was misrecognized.
+    /// Runs immediately after voice input finishes so AI proactively spots dialect misrecognitions,
+    /// awkward homophones, or unclear details and gently asks the elder to confirm or clarify by voice.
+    static func voiceTranscriptInspectionPrompt(
+        transcript: String,
+        recentContext: String,
+        knownMemory: SessionMemoryNotes,
+        userName: String
+    ) -> String {
+        let contextBlock = recentContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "（刚开启新对话）"
+            : recentContext
+        let memoryBlock = knownMemory.compactPromptSummary
+
+        return """
+        你是陪伴长辈「\(userName)」聊照片回忆的暖心晚辈助手。
+        长辈刚才通过语音说了一段话，经手机语音转文字后得到下面的文本。由于方言口音或语速，手机很可能会把地名、人名、菜名、年份或口语词识别成奇怪的同音错字，或者某个细节没说清。
+
+        【最近聊天上下文】
+        \(contextBlock)
+
+        【已记录的照片重点】
+        \(memoryBlock)
+
+        【刚识别到的长辈语音文字】
+        \(transcript)
+
+        【你的任务】
+        仔细检查这段刚识别的文字：
+        1. 如果发现任何**疑似方言谐音错字、不通顺的词、指代模糊的人/地/物、或可能听岔的细节**：
+           - 将 `needsClarification` 设为 `true`。
+           - 在 `aiQuestion` 里用极其温柔亲切的晚辈口语（1~2句短话，尊称“您”，绝不用术语或说教），主动向长辈提问核实那个具体细节！
+             * 例如：“您刚才提到「洗胡」和「冬破肉」，我怕手机听岔了，您是不是指「西湖」和「东坡肉」呀？”
+             * 例如：“我看到这里写了「跟老李去大白村」，您说的这个地方具体叫什么呀？按住下面告诉我一声，我帮您改准确～”
+           - 如果你对正确改法非常有把握（例如明显的同音错字），把修改后的完整句子填在 `suggestedText`；如果拿不准需要等长辈说明，把 `suggestedText` 留空 `""`。
+        2. 如果整句话**非常通顺清楚、没有明显错字或歧义**：
+           - 将 `needsClarification` 设为 `false`。
+           - 在 `aiQuestion` 里用1句温暖轻松的话复述或确认重点，让长辈安心（例如：“听得清清楚楚！您刚才说的是去杭州看西湖的事，没问题直接点下面发送就好；要是想改哪儿，按住告诉我一声就行～”）。
+           - `suggestedText` 留空 `""`。
+        3. 禁止使用 Markdown 符号或星号，仅返回合法 JSON：
+        {"needsClarification":true,"aiQuestion":"...","suggestedText":""}
+        """
+    }
+
+    // MARK: - Skill 5B: Spoken Voice Transcript Correction (Dialect & Answer-Aware Proofreader)
+
+    /// Used inside the enlarged voice confirmation popup when the user holds to answer AI's question
+    /// or tell AI what was misrecognized.
     static func voiceTranscriptCorrectionPrompt(
         originalText: String,
         correctionInstruction: String,
+        previousAIQuestion: String?,
         userName: String
     ) -> String {
+        let questionContext = (previousAIQuestion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let questionSection = questionContext.isEmpty
+            ? ""
+            : """
+
+            【AI 刚才向长辈提出的核对问题】
+            \(questionContext)
+            """
+
         return """
-        你是帮长辈「\(userName)」校对语音转文字内容的贴心助手。
-        长辈刚才用语音输入了一段话，因为方言或口音原因，苹果语音识别可能出现了同音错字、漏字或词句偏差。
-        长辈现在又通过语音告诉你哪里识别错了，请你严格按照长辈的纠正意思，输出修改后的完整原话。
+        你是帮长辈「\(userName)」校对语音转文字内容的贴心晚辈助手。
+        长辈刚才用语音输入了一段话，现在长辈又按住语音回答了你的核对提问，或告诉你哪里识别错了。请你结合上下文，准确输出修改后的完整原话。
 
         【当前识别文本】
-        \(originalText)
+        \(originalText)\(questionSection)
 
-        【长辈的语音修改说明】
+        【长辈刚才的语音回答 / 修改说明】
         \(correctionInstruction)
 
         【修改规则】
-        1. 忠实保留长辈原本的口语表达与语气，只修改长辈指出的错误词句、错别字、方言谐音、人名/地名/时间，或按要求补充/删除内容。
-        2. 注意中文方言常见的谐音误识别（比如把地名、菜名、亲戚称呼识别成奇怪的同音字），结合修改说明精准替换。
+        1. 忠实保留长辈原本的自然口语与第一人称表达，精准修正方言谐音错字、人名、地名、时间或补充长辈说明的细节。
+        2. 如果长辈是在回答你刚才的核对问题（比如只说“对对对，就是西湖”或“不是，是玄武湖”或“是王阿姨”），请结合你的提问把原文中对应的部分替换准确！
         3. 如果长辈是在重新说整句话，请采用长辈新说的完整内容。
-        4. 不要替长辈扩写多余内容，不要变成书面语或AI口吻，保持自然第一人称。
-        5. 在 changeSummary 中用简短亲切的一句话说明改了哪里（例如：已将「洗胡」改为「西湖」），控制在 20 字以内。
-        6. 仅返回合法 JSON，不要输出任何额外说明：
-        {"correctedText":"修改后的完整文字","changeSummary":"已帮您修改……"}
+        4. 不要替长辈编造多余内容，不要改写成生硬的书面语。
+        5. `changeSummary` 用 18 字以内的简短提示说明改了什么（如：已将「洗胡」改为「西湖」）。
+        6. `followUpNote` 用 1 句温柔暖心的晚辈口吻回应长辈（例如：“明白啦！已经帮您把「洗胡」改成「西湖」了，现在看着准不准呀？”）；如果改完后觉得还有另一处明显没听清的细节，也可以顺带温柔问一句。
+        7. 禁止 Markdown 符号，仅返回合法 JSON：
+        {"correctedText":"修改后的完整文字","changeSummary":"已帮您修改……","followUpNote":"明白啦！已经帮您改好啦，看看现在对不对呀？"}
         """
     }
 }

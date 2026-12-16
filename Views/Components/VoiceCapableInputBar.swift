@@ -24,6 +24,8 @@ struct VoiceCapableInputBar: View {
     var onSubmit: (_ submittedText: String, _ isVoice: Bool) -> Void
     /// Optional hook to present the enlarged voice transcript review & correction popup before sending.
     var onVoiceTranscriptReady: ((String) -> Void)? = nil
+    var onFocusChanged: ((Bool) -> Void)? = nil
+    var onRecordingStateChanged: ((Bool) -> Void)? = nil
     var onToastMessage: ((String) -> Void)? = nil
 
     @State private var speechService = SpeechRecognizerService()
@@ -243,6 +245,12 @@ struct VoiceCapableInputBar: View {
                 isInputFocused = true
             }
         }
+        .onChange(of: isInputFocused) { _, focused in
+            onFocusChanged?(focused)
+        }
+        .onChange(of: isVoiceRecording) { _, recording in
+            onRecordingStateChanged?(recording)
+        }
         .onDisappear {
             holdActivationTask?.cancel()
             voiceStartTask?.cancel()
@@ -250,6 +258,7 @@ struct VoiceCapableInputBar: View {
                 speechService.cancelRecording()
                 isVoiceRecording = false
             }
+            onRecordingStateChanged?(false)
             isTouchPressing = false
         }
         .animation(.spring(response: 0.30, dampingFraction: 0.82), value: isInputFocused)

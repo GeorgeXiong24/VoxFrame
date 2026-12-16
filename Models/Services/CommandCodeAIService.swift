@@ -56,9 +56,16 @@ struct RevisedDiaryPayload: Decodable {
     let paragraphs: [String]
 }
 
+struct VoiceInspectionPayload: Decodable {
+    let needsClarification: Bool
+    let aiQuestion: String
+    let suggestedText: String?
+}
+
 struct VoiceCorrectionPayload: Decodable {
     let correctedText: String
     let changeSummary: String
+    let followUpNote: String?
 }
 
 // MARK: - CommandCode AI Service (DeepSeek V4.1 Latest, Default Thinking)
@@ -250,16 +257,46 @@ final class CommandCodeAIService {
         return payload
     }
 
-    // MARK: - 5. Correct Voice Transcript from Spoken Instruction
+    // MARK: - 5A. Proactively Inspect Voice Transcript & Ask Clarifying Question
+
+    func inspectVoiceTranscript(
+        transcript: String,
+        recentContext: String,
+        knownMemory: SessionMemoryNotes,
+        userName: String
+    ) async throws -> VoiceInspectionPayload {
+        let systemPrompt = AISkills.voiceTranscriptInspectionPrompt(
+            transcript: transcript,
+            recentContext: recentContext,
+            knownMemory: knownMemory,
+            userName: userName
+        )
+
+        let apiMessages: [[String: Any]] = [
+            ["role": "system", "content": systemPrompt],
+            ["role": "user", "content": "请检查刚才这段语音识别文字，用温柔口吻向我核对或提问，直接返回 JSON。"]
+        ]
+
+        let rawContent = try await sendChatCompletion(messages: apiMessages)
+        guard let jsonData = Self.extractJSONObjectData(from: rawContent),
+              let payload = try? JSONDecoder().decode(VoiceInspectionPayload.self, from: jsonData) else {
+            throw AIServiceError.invalidJSON
+        }
+        return payload
+    }
+
+    // MARK: - 5B. Correct Voice Transcript from Spoken Answer / Instruction
 
     func correctVoiceTranscript(
         originalText: String,
         correctionInstruction: String,
+        previousAIQuestion: String? = nil,
         userName: String
     ) async throws -> VoiceCorrectionPayload {
         let systemPrompt = AISkills.voiceTranscriptCorrectionPrompt(
             originalText: originalText,
             correctionInstruction: correctionInstruction,
+            previousAIQuestion: previousAIQuestion,
             userName: userName
         )
 

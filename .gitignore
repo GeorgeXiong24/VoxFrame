@@ -28,6 +28,8 @@ xcuserdata/
 .cursor/
 .vscode/
 .idea/
+.gemini/
+.antigravity/
 
 # Signing material, certificates & secrets
 *.p12
@@ -60,3 +62,9 @@ Secrets.xcconfig
 *.xcconfig
 *Secrets*.swift
 *APIKey*.swift
+
+# Bundled large offline neural TTS ONNX model weights & archives
+TTSModels/
+*.onnx
+*.tar.bz2
+*.xcframework/

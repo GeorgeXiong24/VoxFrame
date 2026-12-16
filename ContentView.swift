@@ -24,12 +24,13 @@ struct ContentView: View {
                             .offset(x: sidebarProgress * 26)
                             .transition(.opacity)
 
-                        // Silky interactive sidebar drawer
+                        // Silky interactive sidebar drawer (ignores keyboard so drawer never jumps on keyboard toggle)
                         SidebarDrawerView(
                             appState: appState,
                             drawerOffset: currentDrawerOffset,
                             progress: sidebarProgress
                         )
+                        .ignoresSafeArea(.keyboard)
                         .zIndex(40)
 
                         if appState.showDiaryView {
@@ -68,19 +69,20 @@ struct ContentView: View {
                                   !appState.showProfileEditor,
                                   !appState.showVoiceSettings,
                                   appState.activeVoiceReview == nil,
+                                  !appState.isVoiceRecordingActive,
                                   !appState.isLoadingPhoto,
                                   !appState.isPhotoOverlayPresented,
                                   appState.pendingPhotos.isEmpty else { return }
 
                             if !isDraggingSidebar {
-                                let isHorizontal = abs(value.translation.width) > abs(value.translation.height) * 1.15
+                                let isHorizontal = abs(value.translation.width) > abs(value.translation.height) * 1.25
                                 guard isHorizontal else { return }
 
-                                if appState.isSidebarOpen && value.translation.width < -10 {
+                                if appState.isSidebarOpen && value.translation.width < -12 {
                                     isDraggingSidebar = true
-                                } else if !appState.isSidebarOpen && value.startLocation.x <= geo.size.width * 0.45 && value.translation.width > 10 {
+                                } else if !appState.isSidebarOpen && value.translation.width > 12 {
+                                    // Allow swiping left-to-right from ANYWHERE on the main screen to open the left sidebar
                                     isDraggingSidebar = true
-                                    // Immediately dismiss any open virtual keyboard as soon as user starts swiping open the sidebar
                                     UIApplication.dismissKeyboard()
                                 } else {
                                     return

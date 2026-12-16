@@ -429,6 +429,8 @@ extension UIApplication {
 struct VoiceReviewSession: Identifiable {
     let id: UUID = UUID()
     let initialText: String
+    let recentContext: String
+    let knownMemory: SessionMemoryNotes
     let confirmButtonTitle: String
     let onConfirm: (String) -> Void
 }
@@ -444,6 +446,7 @@ final class AppState {
     var showProfileEditor: Bool = false
     var showVoiceSettings: Bool = false
     var activeVoiceReview: VoiceReviewSession? = nil
+    var isVoiceRecordingActive: Bool = false
     var userProfile: UserProfile = UserProfile()
 
     // Navigation & Sidebar
@@ -1017,15 +1020,30 @@ final class AppState {
     func presentVoiceReview(
         transcript: String,
         confirmButtonTitle: String = "确认发送",
+        customContext: String? = nil,
         onConfirm: @escaping (String) -> Void
     ) {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
+
+        let recentDialogue: String = {
+            if let customContext, !customContext.isEmpty {
+                return customContext
+            }
+            return messages
+                .filter { !$0.isError }
+                .suffix(4)
+                .map { ($0.role == .user ? "\(userProfile.displayName)：" : "助手：") + $0.text }
+                .joined(separator: "\n")
+        }()
+
         withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
             activeVoiceReview = VoiceReviewSession(
                 initialText: trimmed,
+                recentContext: recentDialogue,
+                knownMemory: sessionMemory,
                 confirmButtonTitle: confirmButtonTitle,
                 onConfirm: onConfirm
             )

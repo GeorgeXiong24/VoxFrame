@@ -35,9 +35,10 @@ struct MainChatView: View {
     @State private var galleryCardsRevealed: Bool = false
     @State private var fullScreenPreview: FullScreenPhotoPreview? = nil
 
-    // Toast feedback for voice/speech hints
+    // Toast feedback & keyboard-aware adaptive layout state
     @State private var toastMessage: String? = nil
     @State private var didDismissKeyboardInDrag: Bool = false
+    @State private var isKeyboardVisible: Bool = false
 
     // MARK: - Orange Orb Condensation & Flight Animation State
     @State private var inputBoxFrame: CGRect = .zero
@@ -65,6 +66,8 @@ struct MainChatView: View {
                 .ignoresSafeArea()
 
             GeometryReader { geo in
+                let shouldCompactPhotoHeader = isPhotoHeaderCollapsed || isKeyboardVisible || geo.size.height < 520
+
                 ZStack {
                     // MARK: - Greeting Hero Layer
                     greetingHeroLayer(screenHeight: geo.size.height)
@@ -74,43 +77,60 @@ struct MainChatView: View {
                     // MARK: - Main Vertical Layout
                     VStack(spacing: 0) {
                         topBar
+                            .fixedSize(horizontal: false, vertical: true)
 
                         if appState.hasActiveConversation || isOrbInFlight {
                             VStack(spacing: 0) {
                                 // Item 8: Expandable / Collapsible Photo + Time/Location Header
+                                // Automatically folds into compact 1-row bar while keyboard is open so chat never overflows!
                                 if appState.hasConfirmedPhoto {
                                     photoHeaderSection(
                                         screenWidth: geo.size.width,
-                                        screenHeight: geo.size.height
+                                        screenHeight: geo.size.height,
+                                        effectivelyCollapsed: shouldCompactPhotoHeader
                                     )
-                                    .padding(.top, 4)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.top, 2)
                                     .padding(.bottom, 6)
                                 }
 
-                                // Item 6 & 7: Scrollable Chat Timeline (starts at bottom + floating jump-down button)
+                                // Item 6 & 7: Scrollable Chat Timeline (strictly clipped & prioritized so layout never breaks)
                                 chatMessagesScrollView
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .clipped()
+                                    .layoutPriority(1)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .clipped()
+                            .layoutPriority(1)
                             .simultaneousGesture(keyboardDismissSwipeGesture)
                             .transition(.opacity)
                         } else {
-                            Spacer()
+                            Spacer(minLength: 0)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .contentShape(Rectangle())
+                                .layoutPriority(1)
                                 .simultaneousGesture(keyboardDismissSwipeGesture)
                         }
 
                         // Wide Action Slot Directly Above Bottom Input Bar
-                        wideActionBarSlot
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 10)
+                        // Hidden while virtual keyboard is up so complex screens (photos + chat + finish buttons) never crush or misalign
+                        if !isKeyboardVisible {
+                            wideActionBarSlot
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 10)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
 
                         // Bottom Input Bar
                         bottomInputSection(screenSize: geo.size)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 14)
+                            .padding(.top, isKeyboardVisible ? 6 : 0)
+                            .padding(.bottom, isKeyboardVisible ? 8 : 14)
                     }
-                    .frame(width: geo.size.width, height: geo.size.height)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .zIndex(5)
 
                     // MARK: - Flying Orange Orb Overlay
@@ -197,6 +217,16 @@ struct MainChatView: View {
         }
         .onChange(of: fullScreenPreview != nil) { _, _ in
             appState.isPhotoOverlayPresented = isPhotoGalleryExpanded || fullScreenPreview != nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                isKeyboardVisible = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                isKeyboardVisible = false
+            }
         }
     }
 
@@ -310,8 +340,12 @@ struct MainChatView: View {
     // MARK: - Item 8: Expandable / Collapsible Top Photo & Metadata Section
 
     @ViewBuilder
-    private func photoHeaderSection(screenWidth: CGFloat, screenHeight: CGFloat) -> some View {
-        if isPhotoHeaderCollapsed {
+    private func photoHeaderSection(
+        screenWidth: CGFloat,
+        screenHeight: CGFloat,
+        effectivelyCollapsed: Bool
+    ) -> some View {
+        if effectivelyCollapsed {
             // Compact 1-row collapsed bar giving maximum reading room for conversation
             HStack(spacing: 10) {
                 if let topPhoto = appState.confirmedPhotos.last {
@@ -368,6 +402,7 @@ struct MainChatView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                dismissKeyboard()
                 withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
                     isPhotoHeaderCollapsed = false
                 }
@@ -408,6 +443,7 @@ struct MainChatView: View {
                             }
                         }
                     }
+                    .frame(height: 32)
 
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -553,6 +589,15 @@ struct MainChatView: View {
                         proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
                     }
                 }
+                .onChange(of: isKeyboardVisible) { _, visible in
+                    if visible {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            withAnimation(.easeOut(duration: 0.24)) {
+                                proxy.scrollTo("chat_bottom_anchor", anchor: .bottom)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -657,6 +702,7 @@ struct MainChatView: View {
                     if !message.isError {
                         let speakKey = "msg_\(message.id.uuidString)"
                         let isSpeaking = tts.speakingID == speakKey
+                        let isLoadingVoice = tts.loadingID == speakKey
                         HStack {
                             Spacer()
                             Button {
@@ -664,12 +710,18 @@ struct MainChatView: View {
                                 tts.toggleSpeak(id: speakKey, text: message.text)
                             } label: {
                                 HStack(spacing: 4) {
-                                    Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
-                                        .font(.system(size: 13.5, weight: .medium))
-                                    Text(isSpeaking ? "停止" : "朗读")
+                                    if isLoadingVoice {
+                                        ProgressView()
+                                            .scaleEffect(0.70)
+                                            .tint(AppTheme.accent)
+                                    } else {
+                                        Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                    }
+                                    Text(isLoadingVoice ? "准备中" : (isSpeaking ? "停止" : "朗读"))
                                         .font(.system(size: 13.5, weight: .medium))
                                 }
-                                .foregroundStyle(isSpeaking ? AppTheme.accent : AppTheme.secondaryText.opacity(0.85))
+                                .foregroundStyle((isSpeaking || isLoadingVoice) ? AppTheme.accent : AppTheme.secondaryText.opacity(0.85))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                             }
@@ -887,6 +939,14 @@ struct MainChatView: View {
                     ) { confirmedText in
                         triggerOrbSendAnimation(text: confirmedText, screenSize: screenSize)
                     }
+                },
+                onFocusChanged: { focused in
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                        isKeyboardVisible = focused
+                    }
+                },
+                onRecordingStateChanged: { recording in
+                    appState.isVoiceRecordingActive = recording
                 },
                 onToastMessage: { msg in
                     showToast(msg)

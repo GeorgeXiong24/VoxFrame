@@ -6,6 +6,9 @@ struct PhotoChatMemoirApp: App {
         WindowGroup {
             ContentView()
                 .preferredColorScheme(.light)
+                .task {
+                    TextToSpeechService.shared.warmUpOfflineEngine()
+                }
         }
     }
 }

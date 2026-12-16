@@ -32,6 +32,7 @@ struct DiaryDetailView: View {
                     let photos = entry.photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
                     let speakKey = "diary_\(entry.id.uuidString)"
                     let isSpeaking = tts.speakingID == speakKey
+                    let isLoadingVoice = tts.loadingID == speakKey
 
                     VStack(spacing: 0) {
                         // MARK: - Refined Top Navigation Bar
@@ -61,15 +62,21 @@ struct DiaryDetailView: View {
 
                             Spacer()
 
-                            // Native Chinese TTS read-aloud button
+                            // Warm Neural TTS read-aloud button
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 tts.toggleSpeak(id: speakKey, text: entry.fullReadableText)
                             } label: {
                                 HStack(spacing: 5) {
-                                    Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
-                                        .font(.system(size: 15, weight: .semibold))
-                                    Text(isSpeaking ? "停止" : "听日记")
+                                    if isLoadingVoice {
+                                        ProgressView()
+                                            .scaleEffect(0.75)
+                                            .tint(AppTheme.accent)
+                                    } else {
+                                        Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
+                                            .font(.system(size: 15, weight: .semibold))
+                                    }
+                                    Text(isLoadingVoice ? "准备中" : (isSpeaking ? "停止" : "听日记"))
                                         .font(.system(size: 15.5, weight: .semibold))
                                 }
                                 .foregroundStyle(isSpeaking ? .white : AppTheme.accent)
@@ -385,12 +392,16 @@ struct DiaryDetailView: View {
                 onVoiceTranscriptReady: { transcript in
                     appState.presentVoiceReview(
                         transcript: transcript,
-                        confirmButtonTitle: "确认修改"
+                        confirmButtonTitle: "确认修改",
+                        customContext: "当前正在修改日记《\(entry.title)》，拍摄时间：\(entry.shootingTime)，地点：\(entry.location)。"
                     ) { confirmedInstruction in
                         Task {
                             await appState.reviseDiary(diaryID: entry.id, instruction: confirmedInstruction)
                         }
                     }
+                },
+                onRecordingStateChanged: { recording in
+                    appState.isVoiceRecordingActive = recording
                 },
                 onToastMessage: { msg in
                     showToast(msg)
