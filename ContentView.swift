@@ -42,6 +42,19 @@ struct ContentView: View {
                             ProfileSetupPopupView(appState: appState, mode: .editing)
                                 .zIndex(60)
                         }
+
+                        if let reviewSession = appState.activeVoiceReview {
+                            VoiceTranscriptReviewOverlay(
+                                session: reviewSession,
+                                userName: appState.userProfile.displayName,
+                                onDismiss: {
+                                    appState.dismissVoiceReview()
+                                }
+                            )
+                            .id(reviewSession.id)
+                            .transition(.opacity)
+                            .zIndex(70)
+                        }
                     } else {
                         LoginView(appState: appState)
                             .transition(.opacity)
@@ -53,6 +66,8 @@ struct ContentView: View {
                             guard appState.isLoggedIn,
                                   !appState.showDiaryView,
                                   !appState.showProfileEditor,
+                                  !appState.showVoiceSettings,
+                                  appState.activeVoiceReview == nil,
                                   !appState.isLoadingPhoto,
                                   !appState.isPhotoOverlayPresented,
                                   appState.pendingPhotos.isEmpty else { return }
@@ -65,6 +80,8 @@ struct ContentView: View {
                                     isDraggingSidebar = true
                                 } else if !appState.isSidebarOpen && value.startLocation.x <= geo.size.width * 0.45 && value.translation.width > 10 {
                                     isDraggingSidebar = true
+                                    // Immediately dismiss any open virtual keyboard as soon as user starts swiping open the sidebar
+                                    UIApplication.dismissKeyboard()
                                 } else {
                                     return
                                 }
@@ -95,6 +112,7 @@ struct ContentView: View {
                                     || velocityWidth > drawerWidth * 0.40
                                 if shouldOpen {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    UIApplication.dismissKeyboard()
                                 }
                                 withAnimation(.interactiveSpring(response: 0.36, dampingFraction: 0.88, blendDuration: 0.08)) {
                                     if shouldOpen {
@@ -106,6 +124,27 @@ struct ContentView: View {
                         }
                 )
                 .animation(.spring(response: 0.45, dampingFraction: 0.86), value: appState.isLoggedIn)
+            }
+        }
+        .sheet(isPresented: $appState.showVoiceSettings) {
+            VoiceSettingsSheetView()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: appState.isSidebarOpen) { _, isOpen in
+            if isOpen {
+                UIApplication.dismissKeyboard()
+            }
+        }
+        .onChange(of: appState.showDiaryView) { _, _ in
+            UIApplication.dismissKeyboard()
+        }
+        .onChange(of: appState.showProfileEditor) { _, _ in
+            UIApplication.dismissKeyboard()
+        }
+        .onChange(of: appState.showVoiceSettings) { _, isPresented in
+            if isPresented {
+                UIApplication.dismissKeyboard()
             }
         }
     }

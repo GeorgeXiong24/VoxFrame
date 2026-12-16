@@ -418,6 +418,21 @@ private enum ProfileStorage {
     }
 }
 
+// MARK: - Global Keyboard Helper & Voice Review Session
+
+extension UIApplication {
+    static func dismissKeyboard() {
+        shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+struct VoiceReviewSession: Identifiable {
+    let id: UUID = UUID()
+    let initialText: String
+    let confirmButtonTitle: String
+    let onConfirm: (String) -> Void
+}
+
 // MARK: - App State
 
 @Observable
@@ -427,6 +442,8 @@ final class AppState {
     var isLoggedIn: Bool = false
     var showProfileSetup: Bool = false
     var showProfileEditor: Bool = false
+    var showVoiceSettings: Bool = false
+    var activeVoiceReview: VoiceReviewSession? = nil
     var userProfile: UserProfile = UserProfile()
 
     // Navigation & Sidebar
@@ -995,9 +1012,35 @@ final class AppState {
         }
     }
 
-    // MARK: - Navigation Helpers
+    // MARK: - Navigation & Voice Review Helpers
+
+    func presentVoiceReview(
+        transcript: String,
+        confirmButtonTitle: String = "确认发送",
+        onConfirm: @escaping (String) -> Void
+    ) {
+        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        UIApplication.dismissKeyboard()
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+            activeVoiceReview = VoiceReviewSession(
+                initialText: trimmed,
+                confirmButtonTitle: confirmButtonTitle,
+                onConfirm: onConfirm
+            )
+        }
+    }
+
+    func dismissVoiceReview() {
+        UIApplication.dismissKeyboard()
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+            activeVoiceReview = nil
+        }
+    }
 
     func openDiaryDirectly(id: UUID) {
+        UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
         withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
             isSidebarOpen = false
@@ -1007,6 +1050,7 @@ final class AppState {
     }
 
     func openDiaryList() {
+        UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
         withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
             activeDiaryID = nil
@@ -1016,6 +1060,7 @@ final class AppState {
 
     func loadSession(id: UUID) {
         guard let record = sessions.first(where: { $0.id == id }) else { return }
+        UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
 
         let restoredPhotos: [PhotoCardItem] = record.photoFilenames.enumerated().compactMap { idx, name in
@@ -1043,6 +1088,7 @@ final class AppState {
     }
 
     func startNewConversation() {
+        UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
         withAnimation(.spring(response: 0.60, dampingFraction: 0.84)) {
             currentSessionID = UUID()

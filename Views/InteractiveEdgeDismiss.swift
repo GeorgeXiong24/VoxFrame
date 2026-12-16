@@ -65,6 +65,7 @@ struct InteractiveEdgeDismissModifier: ViewModifier {
                                value.translation.width > 10,
                                abs(value.translation.width) > abs(value.translation.height) * 1.15 {
                                 isTrackingEdgeDrag = true
+                                UIApplication.dismissKeyboard()
                             } else {
                                 return
                             }

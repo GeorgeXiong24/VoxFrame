@@ -56,6 +56,11 @@ struct RevisedDiaryPayload: Decodable {
     let paragraphs: [String]
 }
 
+struct VoiceCorrectionPayload: Decodable {
+    let correctedText: String
+    let changeSummary: String
+}
+
 // MARK: - CommandCode AI Service (DeepSeek V4.1 Latest, Default Thinking)
 
 final class CommandCodeAIService {
@@ -240,6 +245,32 @@ final class CommandCodeAIService {
         let rawContent = try await sendChatCompletion(messages: apiMessages)
         guard let jsonData = Self.extractJSONObjectData(from: rawContent),
               let payload = try? JSONDecoder().decode(RevisedDiaryPayload.self, from: jsonData) else {
+            throw AIServiceError.invalidJSON
+        }
+        return payload
+    }
+
+    // MARK: - 5. Correct Voice Transcript from Spoken Instruction
+
+    func correctVoiceTranscript(
+        originalText: String,
+        correctionInstruction: String,
+        userName: String
+    ) async throws -> VoiceCorrectionPayload {
+        let systemPrompt = AISkills.voiceTranscriptCorrectionPrompt(
+            originalText: originalText,
+            correctionInstruction: correctionInstruction,
+            userName: userName
+        )
+
+        let apiMessages: [[String: Any]] = [
+            ["role": "system", "content": systemPrompt],
+            ["role": "user", "content": "请帮我把这段语音文字按要求修改准确，直接返回 JSON。"]
+        ]
+
+        let rawContent = try await sendChatCompletion(messages: apiMessages)
+        guard let jsonData = Self.extractJSONObjectData(from: rawContent),
+              let payload = try? JSONDecoder().decode(VoiceCorrectionPayload.self, from: jsonData) else {
             throw AIServiceError.invalidJSON
         }
         return payload

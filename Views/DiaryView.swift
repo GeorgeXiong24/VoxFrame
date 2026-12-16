@@ -96,6 +96,7 @@ struct DiaryView: View {
             }
         }
         .onAppear {
+            UIApplication.dismissKeyboard()
             openedDirectlyToDetail = (appState.activeDiaryID != nil)
             isClosingOverview = false
         }

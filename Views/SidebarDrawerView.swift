@@ -30,7 +30,11 @@ struct SidebarDrawerView: View {
                         diaryButton
                             .padding(.horizontal, 16)
                             .padding(.top, 14)
-                            .padding(.bottom, 22)
+                            .padding(.bottom, 10)
+
+                        voiceSettingsButton
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 20)
 
                         HStack {
                             Text("历史对话")
@@ -41,6 +45,7 @@ struct SidebarDrawerView: View {
 
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                UIApplication.dismissKeyboard()
                                 appState.startNewConversation()
                             } label: {
                                 HStack(spacing: 5) {
@@ -161,6 +166,7 @@ struct SidebarDrawerView: View {
     private var diaryButton: some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIApplication.dismissKeyboard()
             appState.openDiaryList()
         } label: {
             HStack(spacing: 14) {
@@ -197,6 +203,52 @@ struct SidebarDrawerView: View {
                     .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
             )
             .shadow(color: Color.black.opacity(0.03), radius: 6, x: 0, y: 2)
+        }
+        .buttonStyle(ScalePressButtonStyle())
+    }
+
+    private var voiceSettingsButton: some View {
+        let tts = TextToSpeechService.shared
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIApplication.dismissKeyboard()
+            appState.showVoiceSettings = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(AppTheme.accentSoftFill)
+                        .frame(width: 40, height: 40)
+                    Image(systemName: tts.isAutoSpeakEnabled ? "waveform.circle.fill" : "speaker.slash.fill")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("语音播报与音色")
+                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.primaryText)
+                    Text(tts.isAutoSpeakEnabled ? "当前：\(tts.currentActiveVoiceDisplayName)" : "已关闭自动播报 · 点击调整")
+                        .font(.system(size: 13))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.025), radius: 5, x: 0, y: 2)
         }
         .buttonStyle(ScalePressButtonStyle())
     }
@@ -238,6 +290,7 @@ struct SidebarDrawerView: View {
         .contentShape(.contextMenuPreview, cardShape)
         .onTapGesture {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIApplication.dismissKeyboard()
             appState.loadSession(id: item.id)
         }
         .contextMenu {
@@ -287,6 +340,7 @@ struct SidebarDrawerView: View {
 
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                UIApplication.dismissKeyboard()
                 withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
                     appState.showProfileEditor = true
                 }

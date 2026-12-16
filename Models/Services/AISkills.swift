@@ -142,4 +142,34 @@ enum AISkills {
         {"reply":"好的，已经帮您……","title":"修改后的标题","shootingTime":"拍摄时间","location":"拍摄地点","paragraphs":["第一段...","第二段..."]}
         """
     }
+
+    // MARK: - Skill 5: Spoken Voice Transcript Correction (Dialect & Typo Proofreader)
+
+    /// Used inside the enlarged voice confirmation popup when the user holds to tell AI what was misrecognized.
+    static func voiceTranscriptCorrectionPrompt(
+        originalText: String,
+        correctionInstruction: String,
+        userName: String
+    ) -> String {
+        return """
+        你是帮长辈「\(userName)」校对语音转文字内容的贴心助手。
+        长辈刚才用语音输入了一段话，因为方言或口音原因，苹果语音识别可能出现了同音错字、漏字或词句偏差。
+        长辈现在又通过语音告诉你哪里识别错了，请你严格按照长辈的纠正意思，输出修改后的完整原话。
+
+        【当前识别文本】
+        \(originalText)
+
+        【长辈的语音修改说明】
+        \(correctionInstruction)
+
+        【修改规则】
+        1. 忠实保留长辈原本的口语表达与语气，只修改长辈指出的错误词句、错别字、方言谐音、人名/地名/时间，或按要求补充/删除内容。
+        2. 注意中文方言常见的谐音误识别（比如把地名、菜名、亲戚称呼识别成奇怪的同音字），结合修改说明精准替换。
+        3. 如果长辈是在重新说整句话，请采用长辈新说的完整内容。
+        4. 不要替长辈扩写多余内容，不要变成书面语或AI口吻，保持自然第一人称。
+        5. 在 changeSummary 中用简短亲切的一句话说明改了哪里（例如：已将「洗胡」改为「西湖」），控制在 20 字以内。
+        6. 仅返回合法 JSON，不要输出任何额外说明：
+        {"correctedText":"修改后的完整文字","changeSummary":"已帮您修改……"}
+        """
+    }
 }

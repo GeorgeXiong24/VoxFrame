@@ -51,6 +51,7 @@ reports/
 images/
 MemoirMedia/
 Diaries/
+resource/
 *.docx
 
 # Local signing & API key config (never commit secrets)

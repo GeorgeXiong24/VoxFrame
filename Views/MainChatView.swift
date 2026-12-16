@@ -37,6 +37,7 @@ struct MainChatView: View {
 
     // Toast feedback for voice/speech hints
     @State private var toastMessage: String? = nil
+    @State private var didDismissKeyboardInDrag: Bool = false
 
     // MARK: - Orange Orb Condensation & Flight Animation State
     @State private var inputBoxFrame: CGRect = .zero
@@ -62,9 +63,6 @@ struct MainChatView: View {
             // Seamless edge-to-edge warm paper background covering iPhone top status bar & bottom home bar
             AppTheme.background
                 .ignoresSafeArea()
-                .onTapGesture {
-                    dismissKeyboard()
-                }
 
             GeometryReader { geo in
                 ZStack {
@@ -93,14 +91,13 @@ struct MainChatView: View {
                                 chatMessagesScrollView
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .simultaneousGesture(keyboardDismissSwipeGesture)
                             .transition(.opacity)
                         } else {
                             Spacer()
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .contentShape(Rectangle())
-                                .onTapGesture {
-                                    dismissKeyboard()
-                                }
+                                .simultaneousGesture(keyboardDismissSwipeGesture)
                         }
 
                         // Wide Action Slot Directly Above Bottom Input Bar
@@ -258,12 +255,11 @@ struct MainChatView: View {
 
             Spacer()
 
-            // Auto Voice Read-Aloud toggle button
+            // Voice & Tone Settings button (opens warm voice picker, speed, & auto-speak toggle)
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                let next = !tts.isAutoSpeakEnabled
-                tts.setAutoSpeak(next)
-                showToast(next ? "已开启自动语音播报" : "已关闭自动语音播报")
+                dismissKeyboard()
+                appState.showVoiceSettings = true
             } label: {
                 Image(systemName: tts.isAutoSpeakEnabled ? "speaker.wave.2" : "speaker.slash")
                     .font(.system(size: 18, weight: .semibold))
@@ -277,7 +273,7 @@ struct MainChatView: View {
                     .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(ScalePressButtonStyle())
-            .accessibilityLabel(tts.isAutoSpeakEnabled ? "关闭自动语音播报" : "开启自动语音播报")
+            .accessibilityLabel("语音播报与音色设置")
 
             // New Chat button
             if appState.hasActiveConversation {
@@ -492,6 +488,7 @@ struct MainChatView: View {
                     }
                     .defaultScrollAnchor(.bottom)
                     .coordinateSpace(name: "chatScroll")
+                    .scrollBounceBehavior(.always)
                     .scrollDismissesKeyboard(.interactively)
                     .onPreferenceChange(ChatBottomAnchorMaxYKey.self) { bottomMaxY in
                         let viewportH = scrollGeo.size.height
@@ -882,6 +879,14 @@ struct MainChatView: View {
                 focusTrigger: inputFocusTrigger,
                 onSubmit: { submitted, _ in
                     triggerOrbSendAnimation(text: submitted, screenSize: screenSize)
+                },
+                onVoiceTranscriptReady: { transcript in
+                    appState.presentVoiceReview(
+                        transcript: transcript,
+                        confirmButtonTitle: "确认发送"
+                    ) { confirmedText in
+                        triggerOrbSendAnimation(text: confirmedText, screenSize: screenSize)
+                    }
                 },
                 onToastMessage: { msg in
                     showToast(msg)
@@ -1371,8 +1376,25 @@ struct MainChatView: View {
 
     // MARK: - Helpers & Actions
 
+    /// Smooth downward swipe anywhere in the middle screen area dismisses the virtual keyboard
+    /// without ever accidentally tapping chat cards, photos, or buttons.
+    private var keyboardDismissSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 16, coordinateSpace: .local)
+            .onChanged { value in
+                guard !didDismissKeyboardInDrag else { return }
+                if value.translation.height > 26,
+                   abs(value.translation.height) > abs(value.translation.width) * 1.25 {
+                    didDismissKeyboardInDrag = true
+                    dismissKeyboard()
+                }
+            }
+            .onEnded { _ in
+                didDismissKeyboardInDrag = false
+            }
+    }
+
     private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        UIApplication.dismissKeyboard()
     }
 
     private func showToast(_ text: String) {

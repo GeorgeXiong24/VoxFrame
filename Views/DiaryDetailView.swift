@@ -26,9 +26,6 @@ struct DiaryDetailView: View {
             // Full-bleed edge-to-edge warm paper background
             AppTheme.background
                 .ignoresSafeArea()
-                .onTapGesture {
-                    dismissKeyboard()
-                }
 
             GeometryReader { geo in
                 if let entry = diary {
@@ -186,6 +183,7 @@ struct DiaryDetailView: View {
                                         .id("diary_editor_bottom")
                                 }
                             }
+                            .scrollBounceBehavior(.always)
                             .scrollDismissesKeyboard(.interactively)
                             .onChange(of: entry.revisionHistory.count) { _, _ in
                                 withAnimation(.easeOut(duration: 0.28)) {
@@ -384,6 +382,16 @@ struct DiaryDetailView: View {
                         await appState.reviseDiary(diaryID: entry.id, instruction: instruction)
                     }
                 },
+                onVoiceTranscriptReady: { transcript in
+                    appState.presentVoiceReview(
+                        transcript: transcript,
+                        confirmButtonTitle: "确认修改"
+                    ) { confirmedInstruction in
+                        Task {
+                            await appState.reviseDiary(diaryID: entry.id, instruction: confirmedInstruction)
+                        }
+                    }
+                },
                 onToastMessage: { msg in
                     showToast(msg)
                 }
@@ -401,7 +409,7 @@ struct DiaryDetailView: View {
     }
 
     private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        UIApplication.dismissKeyboard()
     }
 
     private func showToast(_ text: String) {

@@ -165,6 +165,23 @@ struct ProfileSetupPopupView: View {
                             )
                     )
                     .submitLabel(.done)
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button {
+                                isNicknameFocused = false
+                                UIApplication.dismissKeyboard()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "keyboard.chevron.compact.down")
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text("收起键盘")
+                                        .font(.system(size: 15.5, weight: .semibold))
+                                }
+                                .foregroundStyle(AppTheme.accent)
+                            }
+                        }
+                    }
                     .onChange(of: nickname) { _, newValue in
                         if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             showNameWarning = false
@@ -275,8 +292,20 @@ struct ProfileSetupPopupView: View {
             .scaleEffect(cardVisible ? 1.0 : 0.86)
             .opacity(cardVisible ? 1.0 : 0.0)
             .offset(y: cardVisible ? 0 : 28)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onChanged { value in
+                        if isNicknameFocused,
+                           value.translation.height > 28,
+                           abs(value.translation.height) > abs(value.translation.width) * 1.2 {
+                            isNicknameFocused = false
+                            UIApplication.dismissKeyboard()
+                        }
+                    }
+            )
         }
         .onAppear {
+            UIApplication.dismissKeyboard()
             if mode == .editing {
                 nickname = appState.userProfile.nickname
                 selectedGender = appState.userProfile.gender

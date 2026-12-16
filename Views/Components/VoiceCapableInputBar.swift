@@ -12,8 +12,8 @@ struct InputBoxFramePreferenceKey: PreferenceKey {
 }
 
 /// Reusable elderly-friendly text + native Apple Speech-to-Text input box.
-/// Live transcription card floats ABOVE the input capsule via overlay so the orange recording bar
-/// NEVER shifts downward or clips off the bottom of the screen (including inside ScrollViews like DiaryDetailView).
+/// Features zero-gap unified touch handling (0ms press acknowledgement + ~0.13s instant voice activation),
+/// live audio-reactive waveform floating strictly above the capsule, and a clean keyboard dismiss toolbar.
 struct VoiceCapableInputBar: View {
     @Binding var text: String
     var placeholderFocused: String = "说点什么，聊聊这张照片..."
@@ -22,12 +22,17 @@ struct VoiceCapableInputBar: View {
     var coordinateSpaceName: String? = nil
     var focusTrigger: Int = 0
     var onSubmit: (_ submittedText: String, _ isVoice: Bool) -> Void
+    /// Optional hook to present the enlarged voice transcript review & correction popup before sending.
+    var onVoiceTranscriptReady: ((String) -> Void)? = nil
     var onToastMessage: ((String) -> Void)? = nil
 
     @State private var speechService = SpeechRecognizerService()
+    @State private var isTouchPressing: Bool = false
     @State private var isVoiceRecording: Bool = false
     @State private var isVoiceCancelling: Bool = false
+    @State private var holdActivationTask: Task<Void, Never>? = nil
     @State private var voiceStartTask: Task<Void, Never>? = nil
+    @State private var gestureCancelledByHorizontalDrag: Bool = false
     @FocusState private var isInputFocused: Bool
 
     private let cancelGradient = LinearGradient(
@@ -38,6 +43,10 @@ struct VoiceCapableInputBar: View {
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
+
+    private var hasTypedText: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         ZStack {
@@ -57,7 +66,7 @@ struct VoiceCapableInputBar: View {
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                     } else {
-                        VoiceWaveformCapsuleView()
+                        VoiceWaveformCapsuleView(audioLevel: speechService.audioLevel)
                             .frame(height: 26)
                     }
 
@@ -96,8 +105,26 @@ struct VoiceCapableInputBar: View {
                     .onSubmit {
                         submitTypedText()
                     }
+                    .toolbar {
+                        ToolbarItemGroup(placement: .keyboard) {
+                            Spacer()
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                isInputFocused = false
+                                UIApplication.dismissKeyboard()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "keyboard.chevron.compact.down")
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text("收起键盘")
+                                        .font(.system(size: 15.5, weight: .semibold))
+                                }
+                                .foregroundStyle(AppTheme.accent)
+                            }
+                        }
+                    }
 
-                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isDisabled {
+                    if hasTypedText && !isDisabled {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             submitTypedText()
@@ -116,15 +143,16 @@ struct VoiceCapableInputBar: View {
                 .padding(.horizontal, 18)
                 .frame(maxWidth: .infinity)
                 .frame(height: 56)
-                .background(AppTheme.cardSurface)
+                .background(isTouchPressing ? Color(red: 1.0, green: 0.968, blue: 0.942) : AppTheme.cardSurface)
                 .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 28, style: .continuous)
                         .strokeBorder(
-                            isInputFocused ? AppTheme.accent.opacity(0.65) : AppTheme.cardBorder,
-                            lineWidth: isInputFocused ? 1.4 : 1
+                            (isInputFocused || isTouchPressing) ? AppTheme.accent.opacity(0.72) : AppTheme.cardBorder,
+                            lineWidth: (isInputFocused || isTouchPressing) ? 1.6 : 1
                         )
                 )
+                .scaleEffect(isTouchPressing ? 0.985 : 1.0)
                 .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
             }
         }
@@ -142,7 +170,7 @@ struct VoiceCapableInputBar: View {
                                 .foregroundStyle(AppTheme.accent)
                                 .padding(.top, 2)
 
-                            Text(liveText.isEmpty ? "正在听您说，说完松手即可发送..." : liveText)
+                            Text(liveText.isEmpty ? "正在听您说，说完松手可核对发送..." : liveText)
                                 .font(.system(size: 19, weight: liveText.isEmpty ? .regular : .medium))
                                 .foregroundStyle(liveText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
                                 .multilineTextAlignment(.leading)
@@ -188,36 +216,24 @@ struct VoiceCapableInputBar: View {
                 }
             }
         }
-        .overlay {
+        // Unified zero-gap touch overlay when keyboard is closed:
+        // - 0ms finger-down gives immediate visual acknowledgement (no dead wait!)
+        // - ~130ms continuous hold triggers voice recording instantaneously without needing finger movement
+        // - Quick tap (< 130ms) focuses the TextField cleanly
+        // - Leaves the right-hand Send button unobstructed whenever typed text is present
+        .overlay(alignment: .leading) {
             if !isInputFocused && !isDisabled {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .fill(Color.clear)
-                    .contentShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                    .onTapGesture {
-                        isInputFocused = true
-                    }
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration: 0.24)
-                            .sequenced(before: DragGesture(minimumDistance: 0))
+                    .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .padding(.trailing, (hasTypedText && !isVoiceRecording) ? 56 : 0)
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                switch value {
-                                case .second(true, let drag):
-                                    if !isVoiceRecording {
-                                        beginVoiceRecording()
-                                    }
-                                    let shouldCancel = (drag?.translation.height ?? 0) < -48
-                                    if shouldCancel != isVoiceCancelling {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        withAnimation(.easeInOut(duration: 0.18)) {
-                                            isVoiceCancelling = shouldCancel
-                                        }
-                                    }
-                                default:
-                                    break
-                                }
+                                handleUnifiedTouchChanged(value)
                             }
-                            .onEnded { _ in
-                                finishVoiceRecording()
+                            .onEnded { value in
+                                handleUnifiedTouchEnded(value)
                             }
                     )
             }
@@ -227,12 +243,85 @@ struct VoiceCapableInputBar: View {
                 isInputFocused = true
             }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isInputFocused)
-        .animation(.spring(response: 0.28, dampingFraction: 0.78), value: isVoiceRecording)
-        .animation(.easeInOut(duration: 0.18), value: isVoiceCancelling)
+        .onDisappear {
+            holdActivationTask?.cancel()
+            voiceStartTask?.cancel()
+            if isVoiceRecording {
+                speechService.cancelRecording()
+                isVoiceRecording = false
+            }
+            isTouchPressing = false
+        }
+        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: isInputFocused)
+        .animation(.easeOut(duration: 0.12), value: isTouchPressing)
+        .animation(.spring(response: 0.24, dampingFraction: 0.80), value: isVoiceRecording)
+        .animation(.easeInOut(duration: 0.16), value: isVoiceCancelling)
         .opacity(isDisabled ? 0.65 : 1.0)
         .zIndex(isVoiceRecording ? 20 : 1)
     }
+
+    // MARK: - Unified Zero-Gap Tap vs Hold Gesture
+
+    private func handleUnifiedTouchChanged(_ value: DragGesture.Value) {
+        if isVoiceRecording {
+            let shouldCancel = value.translation.height < -48
+            if shouldCancel != isVoiceCancelling {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    isVoiceCancelling = shouldCancel
+                }
+            }
+            return
+        }
+
+        // First touch-down frame (0ms): give instant press acknowledgement and schedule fast hold activation
+        if !isTouchPressing && !gestureCancelledByHorizontalDrag {
+            isTouchPressing = true
+            gestureCancelledByHorizontalDrag = false
+
+            holdActivationTask?.cancel()
+            holdActivationTask = Task {
+                // 130ms cleanly separates a quick tap (to type) from an intentional press-and-hold (to speak),
+                // while 0ms visual press response completely eliminates any perceived dead gap.
+                try? await Task.sleep(nanoseconds: 130_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    if isTouchPressing && !isVoiceRecording && !gestureCancelledByHorizontalDrag {
+                        beginVoiceRecording()
+                    }
+                }
+            }
+        }
+
+        // If user starts a clear horizontal drag before hold activates (e.g. swiping right for sidebar),
+        // cancel the pending voice hold so it never interferes with navigation gestures.
+        if !isVoiceRecording && abs(value.translation.width) > 18 && abs(value.translation.width) > abs(value.translation.height) * 1.1 {
+            gestureCancelledByHorizontalDrag = true
+            isTouchPressing = false
+            holdActivationTask?.cancel()
+            holdActivationTask = nil
+        }
+    }
+
+    private func handleUnifiedTouchEnded(_ value: DragGesture.Value) {
+        holdActivationTask?.cancel()
+        holdActivationTask = nil
+        let wasCancelledBySwipe = gestureCancelledByHorizontalDrag
+        gestureCancelledByHorizontalDrag = false
+        isTouchPressing = false
+
+        if isVoiceRecording {
+            finishVoiceRecording()
+        } else if !wasCancelledBySwipe {
+            // Released before 130ms without dragging away -> treat as a clean tap to open keyboard
+            let movedDistance = hypot(value.translation.width, value.translation.height)
+            if movedDistance < 16 {
+                isInputFocused = true
+            }
+        }
+    }
+
+    // MARK: - Actions
 
     private func submitTypedText() {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -244,7 +333,7 @@ struct VoiceCapableInputBar: View {
 
     private func beginVoiceRecording() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
             isVoiceRecording = true
             isVoiceCancelling = false
         }
@@ -254,7 +343,7 @@ struct VoiceCapableInputBar: View {
             let started = await speechService.startRecording()
             if !started && !Task.isCancelled {
                 await MainActor.run {
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         isVoiceRecording = false
                         isVoiceCancelling = false
                     }
@@ -271,7 +360,7 @@ struct VoiceCapableInputBar: View {
         let cancelled = isVoiceCancelling
         UIImpactFeedbackGenerator(style: cancelled ? .rigid : .light).impactOccurred()
 
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.84)) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
             isVoiceRecording = false
             isVoiceCancelling = false
         }
@@ -286,7 +375,11 @@ struct VoiceCapableInputBar: View {
             let finalTranscript = await speechService.stopRecordingAndFinalize()
             await MainActor.run {
                 if !finalTranscript.isEmpty {
-                    onSubmit(finalTranscript, true)
+                    if let onVoiceTranscriptReady {
+                        onVoiceTranscriptReady(finalTranscript)
+                    } else {
+                        onSubmit(finalTranscript, true)
+                    }
                 } else {
                     onToastMessage?(speechService.errorMessage ?? "没听清您说什么，可以按住再说一次哦")
                 }
@@ -295,21 +388,23 @@ struct VoiceCapableInputBar: View {
     }
 }
 
-// MARK: - Animated Voice Waveform
+// MARK: - Animated Audio-Reactive Voice Waveform
 
 struct VoiceWaveformCapsuleView: View {
+    var audioLevel: CGFloat = 0.0
     private let barCount = 12
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.08)) { timeline in
+        TimelineView(.animation(minimumInterval: 0.06)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
+            let dynamicBoost = 0.35 + min(1.0, max(0.0, audioLevel)) * 0.85
             HStack(spacing: 4) {
                 ForEach(0..<barCount, id: \.self) { index in
-                    let wave = abs(sin(t * 5.2 + Double(index) * 0.62))
-                    let height = 7 + CGFloat(wave) * 19
+                    let wave = abs(sin(t * 5.6 + Double(index) * 0.62))
+                    let height = 6 + CGFloat(wave) * 20 * dynamicBoost
                     Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 4, height: height)
+                        .fill(Color.white.opacity(0.94))
+                        .frame(width: 4, height: min(26, height))
                 }
             }
         }
