@@ -1,22 +1,42 @@
 import Foundation
 import SherpaOnnx
 
-/// On-device offline Mandarin neural TTS engine powered by Sherpa-ONNX + Matcha-TTS (Data Baker zh) + Vocos 22kHz.
-/// Synthesizes warm, authentic Standard Mandarin female speech locally in ~0.2-0.4s with ZERO internet access,
-/// ZERO API keys, and native Chinese date/number/phone text normalization.
+/// Identifies which bundled offline neural TTS model backend a voice preset uses.
+enum OfflineNeuralModelKind: String, Codable, Equatable {
+    case matchaBaker = "matcha_baker"
+    case kokoroMultiLang = "kokoro_v1_1"
+}
+
+/// On-device offline Mandarin neural TTS engine powered by Sherpa-ONNX.
+/// Supports:
+/// 1. Matcha-TTS (Data Baker zh) + Vocos 22kHz (single warm female speaker, fast & lightweight)
+/// 2. Kokoro v1.1 int8 Multi-Lang (optional plug-in in `TTSModels/kokoro-int8-multi-lang-v1_1/` with 100 distinct Chinese female & male voices)
 actor OfflineNeuralTTSEngine {
     static let shared = OfflineNeuralTTSEngine()
 
-    private var ttsWrapper: SherpaOnnxOfflineTtsWrapper?
-    private var didAttemptLoad: Bool = false
-    private var lastLoadError: String? = nil
+    private var matchaWrapper: SherpaOnnxOfflineTtsWrapper?
+    private var didAttemptMatchaLoad: Bool = false
+    private var lastMatchaError: String? = nil
 
-    /// Returns whether the bundled Matcha-TTS ONNX model files exist inside the app bundle.
-    nonisolated static var areModelFilesBundled: Bool {
-        resolvedModelPaths() != nil
+    private var kokoroWrapper: SherpaOnnxOfflineTtsWrapper?
+    private var didAttemptKokoroLoad: Bool = false
+    private var lastKokoroError: String? = nil
+
+    // MARK: - Bundle Inspection
+
+    nonisolated static var isMatchaBundled: Bool {
+        resolvedMatchaPaths() != nil
     }
 
-    struct ModelPaths {
+    nonisolated static var isKokoroBundled: Bool {
+        resolvedKokoroPaths() != nil
+    }
+
+    nonisolated static var areModelFilesBundled: Bool {
+        isMatchaBundled || isKokoroBundled
+    }
+
+    struct MatchaPaths {
         let acousticModel: String
         let vocoder: String
         let lexicon: String
@@ -25,7 +45,16 @@ actor OfflineNeuralTTSEngine {
         let dictDir: String
     }
 
-    nonisolated static func resolvedModelPaths() -> ModelPaths? {
+    struct KokoroPaths {
+        let model: String
+        let voices: String
+        let tokens: String
+        let lexicon: String
+        let ruleFsts: String
+        let dictDir: String
+    }
+
+    nonisolated static func resolvedMatchaPaths() -> MatchaPaths? {
         guard let resourceRoot = Bundle.main.resourcePath else { return nil }
         let fm = FileManager.default
         let modelsRoot = (resourceRoot as NSString).appendingPathComponent("TTSModels")
@@ -61,7 +90,7 @@ actor OfflineNeuralTTSEngine {
         let candidateDict = (bakerDir as NSString).appendingPathComponent("dict")
         let dictDir = fm.fileExists(atPath: candidateDict) ? candidateDict : ""
 
-        return ModelPaths(
+        return MatchaPaths(
             acousticModel: acousticPath,
             vocoder: vocoderPath,
             lexicon: lexiconPath,
@@ -71,34 +100,92 @@ actor OfflineNeuralTTSEngine {
         )
     }
 
-    /// Preloads the neural TTS model in the background so the very first spoken reply plays instantaneously.
+    nonisolated static func resolvedKokoroPaths() -> KokoroPaths? {
+        guard let resourceRoot = Bundle.main.resourcePath else { return nil }
+        let fm = FileManager.default
+        let modelsRoot = (resourceRoot as NSString).appendingPathComponent("TTSModels")
+        let kokoroDir = (modelsRoot as NSString).appendingPathComponent("kokoro-int8-multi-lang-v1_1")
+
+        let candidateModelNames = ["model.int8.onnx", "model.onnx"]
+        guard let modelName = candidateModelNames.first(where: {
+            fm.fileExists(atPath: (kokoroDir as NSString).appendingPathComponent($0))
+        }) else {
+            return nil
+        }
+
+        let modelPath = (kokoroDir as NSString).appendingPathComponent(modelName)
+        let voicesPath = (kokoroDir as NSString).appendingPathComponent("voices.bin")
+        let tokensPath = (kokoroDir as NSString).appendingPathComponent("tokens.txt")
+
+        guard fm.fileExists(atPath: voicesPath),
+              fm.fileExists(atPath: tokensPath) else {
+            return nil
+        }
+
+        let lexiconFiles = ["lexicon-us-en.txt", "lexicon-zh.txt"]
+            .map { (kokoroDir as NSString).appendingPathComponent($0) }
+            .filter { fm.fileExists(atPath: $0) }
+        guard !lexiconFiles.isEmpty else { return nil }
+
+        let candidateFsts = ["phone-zh.fst", "date-zh.fst", "number-zh.fst"]
+            .map { (kokoroDir as NSString).appendingPathComponent($0) }
+            .filter { fm.fileExists(atPath: $0) }
+
+        let candidateDict = (kokoroDir as NSString).appendingPathComponent("dict")
+        let dictDir = fm.fileExists(atPath: candidateDict) ? candidateDict : ""
+
+        return KokoroPaths(
+            model: modelPath,
+            voices: voicesPath,
+            tokens: tokensPath,
+            lexicon: lexiconFiles.joined(separator: ","),
+            ruleFsts: candidateFsts.joined(separator: ","),
+            dictDir: dictDir
+        )
+    }
+
+    // MARK: - Lifecycle
+
     func warmUp() {
-        _ = ensureLoaded()
+        if Self.isMatchaBundled {
+            _ = ensureMatchaLoaded()
+        } else if Self.isKokoroBundled {
+            _ = ensureKokoroLoaded()
+        }
     }
 
     func isEngineReady() -> Bool {
-        ensureLoaded() != nil
-    }
-
-    func loadStatusDescription() -> String {
-        if ensureLoaded() != nil {
-            return "离线神经语音已就绪 · 无需联网 · 极速出声"
+        if Self.isMatchaBundled && ensureMatchaLoaded() != nil {
+            return true
         }
-        return lastLoadError ?? "离线语音模型未加载"
+        if Self.isKokoroBundled && ensureKokoroLoaded() != nil {
+            return true
+        }
+        return false
     }
 
-    /// Synthesizes Mandarin Chinese text into an in-memory 16-bit PCM WAV `Data` buffer off the main thread.
+    /// Synthesizes a single short chunk of Mandarin text into an in-memory 16-bit PCM WAV buffer off the main thread.
     func synthesizeToWAV(
         text: String,
+        modelKind: OfflineNeuralModelKind = .matchaBaker,
+        speakerID: Int = 0,
         speed: Float,
         silenceScale: Float
     ) -> Data? {
-        guard let wrapper = ensureLoaded() else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
+        let wrapper: SherpaOnnxOfflineTtsWrapper?
+        switch modelKind {
+        case .matchaBaker:
+            wrapper = ensureMatchaLoaded() ?? ensureKokoroLoaded()
+        case .kokoroMultiLang:
+            wrapper = ensureKokoroLoaded() ?? ensureMatchaLoaded()
+        }
+        guard let wrapper else { return nil }
+
         var genConfig = SherpaOnnxGenerationConfigSwift()
-        genConfig.sid = 0
+        genConfig.sid = modelKind == .kokoroMultiLang ? max(0, speakerID) : 0
         genConfig.speed = max(0.65, min(1.35, speed))
         genConfig.silenceScale = max(0.10, min(0.50, silenceScale))
 
@@ -115,19 +202,19 @@ actor OfflineNeuralTTSEngine {
         return Self.encodeWAVData(samples: samples, sampleRate: sampleRate)
     }
 
-    // MARK: - Private Loading & WAV Encoding
+    // MARK: - Private Loading
 
-    private func ensureLoaded() -> SherpaOnnxOfflineTtsWrapper? {
-        if let existing = ttsWrapper {
+    private func ensureMatchaLoaded() -> SherpaOnnxOfflineTtsWrapper? {
+        if let existing = matchaWrapper {
             return existing
         }
-        if didAttemptLoad {
+        if didAttemptMatchaLoad {
             return nil
         }
-        didAttemptLoad = true
+        didAttemptMatchaLoad = true
 
-        guard let paths = Self.resolvedModelPaths() else {
-            lastLoadError = "未找到离线语音模型文件（TTSModels）"
+        guard let paths = Self.resolvedMatchaPaths() else {
+            lastMatchaError = "未找到 Matcha 离线语音模型文件"
             return nil
         }
 
@@ -152,19 +239,70 @@ actor OfflineNeuralTTSEngine {
         var ttsConfig = sherpaOnnxOfflineTtsConfig(
             model: modelConfig,
             ruleFsts: paths.ruleFsts,
-            maxNumSentences: 2
+            maxNumSentences: 1
         )
 
         let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
         guard wrapper.tts != nil else {
-            lastLoadError = "离线语音模型初始化失败"
+            lastMatchaError = "Matcha 离线语音模型初始化失败"
             return nil
         }
 
-        self.ttsWrapper = wrapper
-        self.lastLoadError = nil
+        self.matchaWrapper = wrapper
+        self.lastMatchaError = nil
         return wrapper
     }
+
+    private func ensureKokoroLoaded() -> SherpaOnnxOfflineTtsWrapper? {
+        if let existing = kokoroWrapper {
+            return existing
+        }
+        if didAttemptKokoroLoad {
+            return nil
+        }
+        didAttemptKokoroLoad = true
+
+        guard let paths = Self.resolvedKokoroPaths() else {
+            lastKokoroError = "未找到 Kokoro 多音色模型文件"
+            return nil
+        }
+
+        let kokoroConfig = sherpaOnnxOfflineTtsKokoroModelConfig(
+            model: paths.model,
+            voices: paths.voices,
+            tokens: paths.tokens,
+            dataDir: "",
+            lengthScale: 1.0,
+            dictDir: paths.dictDir,
+            lexicon: paths.lexicon,
+            lang: ""
+        )
+
+        let modelConfig = sherpaOnnxOfflineTtsModelConfig(
+            kokoro: kokoroConfig,
+            numThreads: 2,
+            debug: 0,
+            provider: "cpu"
+        )
+
+        var ttsConfig = sherpaOnnxOfflineTtsConfig(
+            model: modelConfig,
+            ruleFsts: paths.ruleFsts,
+            maxNumSentences: 1
+        )
+
+        let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
+        guard wrapper.tts != nil else {
+            lastKokoroError = "Kokoro 多音色模型初始化失败"
+            return nil
+        }
+
+        self.kokoroWrapper = wrapper
+        self.lastKokoroError = nil
+        return wrapper
+    }
+
+    // MARK: - WAV Encoding
 
     /// Converts normalized [-1, 1] Float32 PCM samples into a clean standard 16-bit mono RIFF WAV buffer
     /// with gentle 8ms fade-in/fade-out and soft peak leveling so playback is warm and click-free.
@@ -172,7 +310,6 @@ actor OfflineNeuralTTSEngine {
         let count = samples.count
         let fadeSamples = min(count / 8, max(1, sampleRate * 8 / 1000))
 
-        // Gentle peak normalization so volume stays warm and consistent without clipping
         var maxPeak: Float = 0.0
         for s in samples {
             let a = abs(s)
@@ -186,22 +323,19 @@ actor OfflineNeuralTTSEngine {
 
         var wav = Data(capacity: 44 + dataSize)
 
-        // RIFF header
         wav.append(contentsOf: "RIFF".utf8)
         appendLittleEndian(UInt32(totalFileSize), to: &wav)
         wav.append(contentsOf: "WAVE".utf8)
 
-        // fmt chunk
         wav.append(contentsOf: "fmt ".utf8)
-        appendLittleEndian(UInt32(16), to: &wav) // PCM chunk size
-        appendLittleEndian(UInt16(1), to: &wav)  // PCM audio format
-        appendLittleEndian(UInt16(1), to: &wav)  // Mono
+        appendLittleEndian(UInt32(16), to: &wav)
+        appendLittleEndian(UInt16(1), to: &wav)
+        appendLittleEndian(UInt16(1), to: &wav)
         appendLittleEndian(UInt32(sampleRate), to: &wav)
-        appendLittleEndian(UInt32(sampleRate * bytesPerSample), to: &wav) // Byte rate
-        appendLittleEndian(UInt16(bytesPerSample), to: &wav)              // Block align
-        appendLittleEndian(UInt16(16), to: &wav)                          // Bits per sample
+        appendLittleEndian(UInt32(sampleRate * bytesPerSample), to: &wav)
+        appendLittleEndian(UInt16(bytesPerSample), to: &wav)
+        appendLittleEndian(UInt16(16), to: &wav)
 
-        // data chunk
         wav.append(contentsOf: "data".utf8)
         appendLittleEndian(UInt32(dataSize), to: &wav)
 

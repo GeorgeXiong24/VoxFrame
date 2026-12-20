@@ -107,23 +107,25 @@ struct VoiceCapableInputBar: View {
                     .onSubmit {
                         submitTypedText()
                     }
-                    .toolbar {
-                        ToolbarItemGroup(placement: .keyboard) {
-                            Spacer()
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                isInputFocused = false
-                                UIApplication.dismissKeyboard()
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "keyboard.chevron.compact.down")
-                                        .font(.system(size: 15, weight: .semibold))
-                                    Text("收起键盘")
-                                        .font(.system(size: 15.5, weight: .semibold))
-                                }
-                                .foregroundStyle(AppTheme.accent)
-                            }
+
+                    // Inline keyboard-dismiss button inside the capsule (replaces floating keyboard toolbar
+                    // so it NEVER overlaps with the photo picker or background buttons!)
+                    if isInputFocused && !isDisabled {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            isInputFocused = false
+                            UIApplication.dismissKeyboard()
+                        } label: {
+                            Image(systemName: "keyboard.chevron.compact.down")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .frame(width: 36, height: 36)
+                                .background(AppTheme.surfaceMuted)
+                                .clipShape(Circle())
                         }
+                        .buttonStyle(.plain)
+                        .transition(.scale.combined(with: .opacity))
+                        .accessibilityLabel("收起键盘")
                     }
 
                     if hasTypedText && !isDisabled {
@@ -230,7 +232,7 @@ struct VoiceCapableInputBar: View {
                     .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                     .padding(.trailing, (hasTypedText && !isVoiceRecording) ? 56 : 0)
                     .gesture(
-                        DragGesture(minimumDistance: 0)
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
                             .onChanged { value in
                                 handleUnifiedTouchChanged(value)
                             }
@@ -273,7 +275,8 @@ struct VoiceCapableInputBar: View {
 
     private func handleUnifiedTouchChanged(_ value: DragGesture.Value) {
         if isVoiceRecording {
-            let shouldCancel = value.translation.height < -48
+            let globalDeltaY = value.location.y - value.startLocation.y
+            let shouldCancel = globalDeltaY < -64
             if shouldCancel != isVoiceCancelling {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.easeInOut(duration: 0.16)) {

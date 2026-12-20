@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Local on-device storage for original photos, chat sessions, diaries, and generated `.docx` files.
+/// Local on-device storage for original photos, chat sessions, diaries, and generated `.pdf` files.
 enum LocalMemoirStore {
     private static var documentsDir: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -44,24 +44,24 @@ enum LocalMemoirStore {
         return UIImage(data: data)
     }
 
-    // MARK: - .docx Files
+    // MARK: - Diary PDF Documents
 
-    static func docxURL(for filename: String) -> URL {
+    static func pdfURL(for filename: String) -> URL {
         diariesDir.appendingPathComponent(filename)
     }
 
-    static func makeUniqueDocxFilename(for title: String, diaryID: UUID) -> String {
-        let base = DocxGenerator.sanitizedFilename(from: title)
-        let candidate = "\(base).docx"
+    static func makeUniquePDFFilename(for title: String, diaryID: UUID) -> String {
+        let base = PDFDiaryGenerator.sanitizedFilename(from: title)
+        let candidate = "\(base).pdf"
         let candidateURL = diariesDir.appendingPathComponent(candidate)
         if !FileManager.default.fileExists(atPath: candidateURL.path) {
             return candidate
         }
         let shortTag = String(diaryID.uuidString.prefix(4))
-        return "\(base)_\(shortTag).docx"
+        return "\(base)_\(shortTag).pdf"
     }
 
-    static func removeDocx(filename: String) {
+    static func removeDocument(filename: String) {
         let url = diariesDir.appendingPathComponent(filename)
         try? FileManager.default.removeItem(at: url)
     }

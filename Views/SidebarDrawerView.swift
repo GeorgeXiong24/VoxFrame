@@ -9,6 +9,8 @@ struct SidebarDrawerView: View {
     @State private var sharedFileItem: ShareableFileItem? = nil
     @State private var exportErrorMessage: String? = nil
 
+    private var fontSettings: AppFontSettings { AppFontSettings.shared }
+
     var body: some View {
         GeometryReader { geo in
             let drawerWidth = geo.size.width * 0.82
@@ -30,10 +32,6 @@ struct SidebarDrawerView: View {
                         diaryButton
                             .padding(.horizontal, 16)
                             .padding(.top, 14)
-                            .padding(.bottom, 10)
-
-                        voiceSettingsButton
-                            .padding(.horizontal, 16)
                             .padding(.bottom, 20)
 
                         HStack {
@@ -101,8 +99,8 @@ struct SidebarDrawerView: View {
                 .shadow(color: Color.black.opacity(0.16 * progress), radius: 24, x: 6, y: 0)
                 .offset(x: drawerOffset)
 
-                // Summarizing & Exporting .docx Overlay
-                if appState.isExportingSessionDocx {
+                // Summarizing & Exporting .pdf Overlay
+                if appState.isExportingSessionPDF {
                     ZStack {
                         Color.black.opacity(0.36)
                             .ignoresSafeArea()
@@ -207,52 +205,6 @@ struct SidebarDrawerView: View {
         .buttonStyle(ScalePressButtonStyle())
     }
 
-    private var voiceSettingsButton: some View {
-        let tts = TextToSpeechService.shared
-        return Button {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            UIApplication.dismissKeyboard()
-            appState.showVoiceSettings = true
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(AppTheme.accentSoftFill)
-                        .frame(width: 40, height: 40)
-                    Image(systemName: tts.isAutoSpeakEnabled ? "waveform.circle.fill" : "speaker.slash.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(AppTheme.accent)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("语音播报与音色")
-                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.primaryText)
-                    Text(tts.isAutoSpeakEnabled ? "当前：\(tts.currentActiveVoiceDisplayName)" : "已关闭自动播报 · 点击调整")
-                        .font(.system(size: 13))
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(AppTheme.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.025), radius: 5, x: 0, y: 2)
-        }
-        .buttonStyle(ScalePressButtonStyle())
-    }
-
     // MARK: - Bordered History Row (Preserves Crisp Card Border During Context Menu Lift & Smooth Dismiss)
 
     private func historyRow(_ item: ChatHistoryItem) -> some View {
@@ -261,14 +213,14 @@ struct SidebarDrawerView: View {
 
         return HStack(spacing: 12) {
             Text(item.title)
-                .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                .font(.system(size: fontSettings.scaled(18), weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(AppTheme.primaryText)
                 .lineLimit(1)
 
             Spacer(minLength: 8)
 
             Text(item.dateText)
-                .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                .font(.system(size: fontSettings.scaled(14), weight: .medium, design: .rounded))
                 .foregroundStyle(isSelected ? AppTheme.accent : AppTheme.secondaryText)
         }
         .padding(.horizontal, 15)
@@ -298,7 +250,7 @@ struct SidebarDrawerView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task {
                     do {
-                        let url = try await appState.exportSessionAsDocx(sessionID: item.id)
+                        let url = try await appState.exportSessionAsPDF(sessionID: item.id)
                         await MainActor.run {
                             sharedFileItem = ShareableFileItem(url: url)
                         }
@@ -310,7 +262,7 @@ struct SidebarDrawerView: View {
                     }
                 }
             } label: {
-                Label("转发（整理为 Word 导出）", systemImage: "square.and.arrow.up")
+                Label("转发（整理为 PDF 导出）", systemImage: "square.and.arrow.up")
             }
 
             Button(role: .destructive) {
@@ -338,46 +290,73 @@ struct SidebarDrawerView: View {
             .frame(height: 140)
             .allowsHitTesting(false)
 
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                UIApplication.dismissKeyboard()
-                withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
-                    appState.showProfileEditor = true
-                }
-            } label: {
-                HStack(spacing: 13) {
-                    userAvatarView
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(appState.userProfile.displayName)
-                            .font(.system(size: 19, weight: .bold, design: .rounded))
-                            .foregroundStyle(AppTheme.primaryText)
-                            .lineLimit(1)
-
-                        Text("\(appState.userProfile.gender.rawValue) · 编辑资料")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(AppTheme.secondaryText)
+            HStack(spacing: 10) {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    UIApplication.dismissKeyboard()
+                    withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+                        appState.showProfileEditor = true
                     }
+                } label: {
+                    HStack(spacing: 12) {
+                        userAvatarView
 
-                    Spacer()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(appState.userProfile.displayName)
+                                .font(.system(size: fontSettings.scaled(18.5), weight: .bold, design: .rounded))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .lineLimit(1)
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
+                            Text("\(appState.userProfile.gender.rawValue) · 编辑资料")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 4)
+                    }
+                    .padding(.horizontal, 13)
+                    .frame(height: 70)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(AppTheme.cardSurface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                            )
+                            .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
+                    )
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(AppTheme.cardSurface)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
-                )
+                .buttonStyle(ScalePressButtonStyle())
+
+                // Dedicated Bottom Settings Button (Font Size + Voice & Audio Settings)
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    UIApplication.dismissKeyboard()
+                    appState.showVoiceSettings = true
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent)
+                        Text("设置")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                    }
+                    .frame(width: 68, height: 70)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(AppTheme.cardSurface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                            )
+                            .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2)
+                    )
+                }
+                .buttonStyle(ScalePressButtonStyle())
+                .accessibilityLabel("打开设置（文字大小与语音播报）")
             }
-            .buttonStyle(ScalePressButtonStyle())
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
         }

@@ -16,6 +16,7 @@ struct DiaryDetailView: View {
     @State private var zoomedPhotoPreview: DiaryPhotoPreview? = nil
 
     private var tts: TextToSpeechService { TextToSpeechService.shared }
+    private var fontSettings: AppFontSettings { AppFontSettings.shared }
 
     private var diary: DiaryEntry? {
         appState.diaries.first(where: { $0.id == diaryID })
@@ -62,7 +63,7 @@ struct DiaryDetailView: View {
 
                             Spacer()
 
-                            // Warm Neural TTS read-aloud button
+                            // Fast Pipelined Neural TTS read-aloud button
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 tts.toggleSpeak(id: speakKey, text: entry.fullReadableText)
@@ -87,21 +88,21 @@ struct DiaryDetailView: View {
                             }
                             .buttonStyle(ScalePressButtonStyle())
 
-                            // Share .docx button
-                            if let docxURL = appState.ensureDocxURL(for: entry.id) {
+                            // Share / Export PDF button
+                            if let pdfURL = appState.ensurePDFURL(for: entry.id) {
                                 ShareLink(
-                                    item: docxURL,
+                                    item: pdfURL,
                                     subject: Text(entry.title),
-                                    message: Text("分享一篇回忆日记：《\(entry.title)》")
+                                    message: Text("分享一篇回忆日记 PDF：《\(entry.title)》")
                                 ) {
                                     HStack(spacing: 5) {
-                                        Image(systemName: "square.and.arrow.up")
+                                        Image(systemName: "doc.richtext")
+                                            .font(.system(size: 14.5, weight: .semibold))
+                                        Text("导出PDF")
                                             .font(.system(size: 15, weight: .semibold))
-                                        Text("分享")
-                                            .font(.system(size: 15.5, weight: .semibold))
                                     }
                                     .foregroundStyle(AppTheme.primaryText)
-                                    .padding(.horizontal, 14)
+                                    .padding(.horizontal, 13)
                                     .frame(height: 44)
                                     .background(AppTheme.cardSurface)
                                     .clipShape(Capsule())
@@ -116,76 +117,18 @@ struct DiaryDetailView: View {
                         .padding(.top, 10)
                         .padding(.bottom, 10)
 
-                        // MARK: - Editorial Diary Article + Bottom Revision Composer
+                        // MARK: - Handcrafted Keepsake Editorial Diary Sheet + Bottom Revision Composer
                         ScrollViewReader { proxy in
                             ScrollView(.vertical, showsIndicators: false) {
-                                VStack(alignment: .leading, spacing: 22) {
-                                    // a. Editorial Title & Quiet Metadata Line
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Text(entry.title)
-                                            .font(.system(size: 27, weight: .bold, design: .rounded))
-                                            .foregroundStyle(AppTheme.primaryText)
-                                            .lineSpacing(5)
-                                            .fixedSize(horizontal: false, vertical: true)
-
-                                        if !entry.shootingTime.isEmpty || !entry.location.isEmpty {
-                                            HStack(spacing: 8) {
-                                                if !entry.shootingTime.isEmpty {
-                                                    Label(entry.shootingTime, systemImage: "calendar")
-                                                        .font(.system(size: 15, weight: .medium))
-                                                        .foregroundStyle(AppTheme.accent)
-                                                }
-                                                if !entry.shootingTime.isEmpty && !entry.location.isEmpty {
-                                                    Text("·")
-                                                        .foregroundStyle(AppTheme.secondaryText.opacity(0.6))
-                                                }
-                                                if !entry.location.isEmpty {
-                                                    Label(entry.location, systemImage: "mappin.and.ellipse")
-                                                        .font(.system(size: 15, weight: .medium))
-                                                        .foregroundStyle(AppTheme.secondaryText)
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle()
-                                            .fill(AppTheme.subtleBorder)
-                                            .frame(height: 1)
-                                            .padding(.top, 6)
-                                    }
-                                    .padding(.horizontal, 20)
-                                    .padding(.top, 6)
-
-                                    // b. Original User Photos (Minimal cropping, clean editorial frame, pinch-to-zoom on tap)
-                                    if !photos.isEmpty {
-                                        diaryPhotosSection(photos: photos, screenWidth: geo.size.width)
-                                            .padding(.horizontal, 16)
-                                    }
-
-                                    // c. Memoir Body Paragraphs (Clean paper sheet, effortless large typography)
-                                    VStack(alignment: .leading, spacing: 20) {
-                                        ForEach(Array(entry.paragraphs.enumerated()), id: \.offset) { _, paragraph in
-                                            Text("　　\(paragraph)")
-                                                .font(.system(size: 20.5, weight: .regular))
-                                                .foregroundStyle(AppTheme.primaryText)
-                                                .lineSpacing(9)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                    }
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 22)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(AppTheme.cardSurface)
-                                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                            .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-                                    )
-                                    .padding(.horizontal, 16)
-
-                                    // d. Bottom Revision Section (Quiet, refined, zero AI-template clutter)
-                                    bottomAIRevisionSection(entry: entry)
-                                        .padding(.horizontal, 16)
+                                VStack(alignment: .leading, spacing: 20) {
+                                    // Main Keepsake Paper Sheet (ornaments + header + interleaved photos & story + seal)
+                                    keepsakePaperSheet(entry: entry, photos: photos, screenWidth: geo.size.width)
+                                        .padding(.horizontal, 14)
                                         .padding(.top, 4)
+
+                                    // Bottom Revision Section
+                                    bottomAIRevisionSection(entry: entry)
+                                        .padding(.horizontal, 14)
                                         .padding(.bottom, 42)
                                         .id("diary_editor_bottom")
                                 }
@@ -257,71 +200,392 @@ struct DiaryDetailView: View {
         }
     }
 
-    // MARK: - Photos Section
+    // MARK: - Handcrafted Keepsake Memoir Paper Sheet
 
     @ViewBuilder
-    private func diaryPhotosSection(photos: [UIImage], screenWidth: CGFloat) -> some View {
-        let contentWidth = max(screenWidth - 32, 220)
+    private func keepsakePaperSheet(entry: DiaryEntry, photos: [UIImage], screenWidth: CGFloat) -> some View {
+        let innerWidth = max(screenWidth - 68, 220)
+        let blocks = buildInterleavedBlocks(paragraphs: entry.paragraphs, photos: photos)
 
-        if photos.count == 1, let single = photos.first {
-            let aspect = single.size.width / max(single.size.height, 1)
-            let naturalHeight = contentWidth / max(aspect, 0.3)
-            let clampedHeight = min(max(naturalHeight, 210), 420)
+        ZStack {
+            // Warm cream paper card with subtle double-frame border & corner ornaments
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(red: 1.0, green: 0.996, blue: 0.986),
+                            Color(red: 0.992, green: 0.984, blue: 0.968)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.62), lineWidth: 1.1)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                        .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.35), lineWidth: 0.7)
+                        .padding(6)
+                )
+                .overlay(
+                    KeepsakeCornerOrnaments()
+                        .padding(12)
+                )
+                .shadow(color: Color(red: 0.38, green: 0.28, blue: 0.18).opacity(0.07), radius: 14, x: 0, y: 6)
 
-            diaryPhotoCard(image: single, allPhotos: photos, index: 0, width: contentWidth, height: clampedHeight)
-        } else {
-            VStack(spacing: 10) {
-                if let first = photos.first {
-                    let aspect = first.size.width / max(first.size.height, 1)
-                    let clampedHeight = min(max(contentWidth / max(aspect, 0.4), 205), 330)
-                    diaryPhotoCard(image: first, allPhotos: photos, index: 0, width: contentWidth, height: clampedHeight)
+            VStack(alignment: .leading, spacing: 22) {
+                // 1. Editorial Eyebrow & Keepsake Seal
+                HStack(alignment: .center) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkle")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent.opacity(0.85))
+                        Text("光阴手记 · 珍藏回忆")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .tracking(1.6)
+                            .foregroundStyle(AppTheme.accent.opacity(0.88))
+                    }
+
+                    Spacer()
+
+                    // Traditional small terracotta memory seal
+                    Text("忆")
+                        .font(.system(size: 13.5, weight: .bold, design: .serif))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(AppTheme.accent.opacity(0.88))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.7)
+                                .padding(2)
+                        )
+                        .rotationEffect(.degrees(3))
                 }
 
-                let remaining = Array(photos.dropFirst())
-                if remaining.count == 1, let second = remaining.first {
-                    let aspect = second.size.width / max(second.size.height, 1)
-                    let clampedHeight = min(max(contentWidth / max(aspect, 0.4), 195), 310)
-                    diaryPhotoCard(image: second, allPhotos: photos, index: 1, width: contentWidth, height: clampedHeight)
-                } else {
-                    let tileWidth = (contentWidth - 10) / 2
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                        ForEach(Array(remaining.enumerated()), id: \.offset) { offset, img in
-                            diaryPhotoCard(image: img, allPhotos: photos, index: offset + 1, width: tileWidth, height: tileWidth * 0.85)
+                // 2. Editorial Title & Vintage Metadata Stamp Badges
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(entry.title)
+                        .font(.system(size: fontSettings.scaled(26.5), weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !entry.shootingTime.isEmpty || !entry.location.isEmpty {
+                        HStack(spacing: 8) {
+                            if !entry.shootingTime.isEmpty {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(entry.shootingTime)
+                                        .font(.system(size: 14, weight: .semibold))
+                                }
+                                .foregroundStyle(AppTheme.accent)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(AppTheme.accentSoftFill)
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule().strokeBorder(AppTheme.accent.opacity(0.22), lineWidth: 0.8)
+                                )
+                            }
+
+                            if !entry.location.isEmpty {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(entry.location)
+                                        .font(.system(size: 14, weight: .medium))
+                                }
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(AppTheme.surfaceMuted.opacity(0.75))
+                                .clipShape(Capsule())
+                            }
+                        }
+                    }
+
+                    // Ornamental diamond hairline divider
+                    ornamentalDivider
+                        .padding(.top, 4)
+                }
+
+                // 3. Interleaved Photos & Narrative Paragraphs
+                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                    switch block {
+                    case .heroPhoto(let idx):
+                        polaroidPhotoCard(
+                            image: photos[idx],
+                            allPhotos: photos,
+                            index: idx,
+                            width: innerWidth,
+                            maxHeight: 330,
+                            tiltDegrees: -0.5
+                        )
+
+                    case .interleavedPhoto(let idx):
+                        polaroidPhotoCard(
+                            image: photos[idx],
+                            allPhotos: photos,
+                            index: idx,
+                            width: innerWidth,
+                            maxHeight: 280,
+                            tiltDegrees: idx.isMultiple(of: 2) ? -0.6 : 0.6
+                        )
+
+                    case .photoPair(let leftIdx, let rightIdx):
+                        let tileWidth = (innerWidth - 12) / 2
+                        HStack(spacing: 12) {
+                            compactPolaroidTile(
+                                image: photos[leftIdx],
+                                allPhotos: photos,
+                                index: leftIdx,
+                                width: tileWidth,
+                                tiltDegrees: -0.8
+                            )
+                            compactPolaroidTile(
+                                image: photos[rightIdx],
+                                allPhotos: photos,
+                                index: rightIdx,
+                                width: tileWidth,
+                                tiltDegrees: 0.8
+                            )
+                        }
+
+                    case .paragraph(let text, let isOpening):
+                        if isOpening {
+                            HStack(alignment: .top, spacing: 12) {
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [AppTheme.accent, AppTheme.accentLight.opacity(0.5)],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                    )
+                                    .frame(width: 3.5)
+                                    .padding(.vertical, 4)
+
+                                Text("　　\(text)")
+                                    .font(.system(size: fontSettings.scaled(20.5), weight: .regular))
+                                    .foregroundStyle(AppTheme.primaryText)
+                                    .lineSpacing(9.5)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            Text("　　\(text)")
+                                .font(.system(size: fontSettings.scaled(20.5), weight: .regular))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .lineSpacing(9.5)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
+
+                // 4. Warm Keepsake Colophon Footer
+                VStack(spacing: 12) {
+                    ornamentalDivider
+                        .padding(.top, 4)
+
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Text("留住每一刻温暖光阴 · VoxFrame 珍藏")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
+                        Text("珍")
+                            .font(.system(size: 11.5, weight: .bold, design: .serif))
+                            .foregroundStyle(.white)
+                            .frame(width: 21, height: 21)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(AppTheme.accent.opacity(0.82))
+                            )
+                    }
+                }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 24)
         }
     }
 
-    private func diaryPhotoCard(
+    // MARK: - Interleaving Layout Engine
+
+    private enum DiaryBlock {
+        case heroPhoto(Int)
+        case interleavedPhoto(Int)
+        case photoPair(Int, Int)
+        case paragraph(String, isOpening: Bool)
+    }
+
+    private func buildInterleavedBlocks(paragraphs: [String], photos: [UIImage]) -> [DiaryBlock] {
+        var result: [DiaryBlock] = []
+        var nextPhotoIdx = 0
+
+        // Hero photo at top if present
+        if !photos.isEmpty {
+            result.append(.heroPhoto(0))
+            nextPhotoIdx = 1
+        }
+
+        // Weave remaining photos naturally between story paragraphs
+        for (pIdx, text) in paragraphs.enumerated() {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            result.append(.paragraph(trimmed, isOpening: pIdx == 0))
+
+            if (pIdx == 0 || pIdx == 2) && nextPhotoIdx < photos.count {
+                result.append(.interleavedPhoto(nextPhotoIdx))
+                nextPhotoIdx += 1
+            }
+        }
+
+        // Any extra photos laid out as warm Polaroid pairs
+        while nextPhotoIdx < photos.count {
+            if nextPhotoIdx + 1 < photos.count {
+                result.append(.photoPair(nextPhotoIdx, nextPhotoIdx + 1))
+                nextPhotoIdx += 2
+            } else {
+                result.append(.interleavedPhoto(nextPhotoIdx))
+                nextPhotoIdx += 1
+            }
+        }
+
+        return result
+    }
+
+    // MARK: - Polaroid & Ornamental Components
+
+    private var ornamentalDivider: some View {
+        HStack(spacing: 10) {
+            Rectangle()
+                .fill(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.6))
+                .frame(height: 0.8)
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 7))
+                .foregroundStyle(AppTheme.accent.opacity(0.65))
+            Rectangle()
+                .fill(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.6))
+                .frame(height: 0.8)
+        }
+    }
+
+    private func polaroidPhotoCard(
         image: UIImage,
         allPhotos: [UIImage],
         index: Int,
         width: CGFloat,
-        height: CGFloat
+        maxHeight: CGFloat,
+        tiltDegrees: Double
     ) -> some View {
-        Color.clear
-            .overlay(
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            )
-            .clipped()
-            .frame(width: width, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.06), radius: 10, x: 0, y: 4)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
-                    zoomedPhotoPreview = DiaryPhotoPreview(images: allPhotos, initialIndex: index)
+        let matPadding: CGFloat = 9
+        let innerPhotoWidth = max(width - matPadding * 2, 180)
+        let aspect = image.size.width / max(image.size.height, 1)
+        let naturalHeight = innerPhotoWidth / max(aspect, 0.35)
+        let clampedHeight = min(max(naturalHeight, 190), maxHeight)
+
+        return VStack(spacing: 0) {
+            Color.clear
+                .overlay(
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                )
+                .clipped()
+                .frame(width: innerPhotoWidth, height: clampedHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack {
+                Text(allPhotos.count > 1
+                     ? "珍藏影像 · \(String(format: "%02d", index + 1)) / \(String(format: "%02d", allPhotos.count))"
+                     : "珍藏影像")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
+                Spacer()
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text("轻点放大")
+                        .font(.system(size: 11.5))
                 }
+                .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
             }
+            .padding(.top, 9)
+            .padding(.horizontal, 4)
+        }
+        .padding(.top, matPadding)
+        .padding(.horizontal, matPadding)
+        .padding(.bottom, 11)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color(red: 0.85, green: 0.79, blue: 0.72).opacity(0.65), lineWidth: 0.9)
+        )
+        .shadow(color: Color(red: 0.35, green: 0.26, blue: 0.16).opacity(0.10), radius: 10, x: 0, y: 4)
+        .rotationEffect(.degrees(tiltDegrees))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                zoomedPhotoPreview = DiaryPhotoPreview(images: allPhotos, initialIndex: index)
+            }
+        }
+    }
+
+    private func compactPolaroidTile(
+        image: UIImage,
+        allPhotos: [UIImage],
+        index: Int,
+        width: CGFloat,
+        tiltDegrees: Double
+    ) -> some View {
+        let matPadding: CGFloat = 7
+        let photoW = max(width - matPadding * 2, 100)
+        let photoH = photoW * 0.92
+
+        return VStack(spacing: 0) {
+            Color.clear
+                .overlay(
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                )
+                .clipped()
+                .frame(width: photoW, height: photoH)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            HStack {
+                Spacer()
+                Text("\(String(format: "%02d", index + 1)) / \(String(format: "%02d", allPhotos.count))")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(AppTheme.secondaryText.opacity(0.75))
+            }
+            .padding(.top, 7)
+            .padding(.horizontal, 2)
+        }
+        .padding(.top, matPadding)
+        .padding(.horizontal, matPadding)
+        .padding(.bottom, 8)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color(red: 0.85, green: 0.79, blue: 0.72).opacity(0.65), lineWidth: 0.8)
+        )
+        .shadow(color: Color(red: 0.35, green: 0.26, blue: 0.16).opacity(0.09), radius: 7, x: 0, y: 3)
+        .rotationEffect(.degrees(tiltDegrees))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
+                zoomedPhotoPreview = DiaryPhotoPreview(images: allPhotos, initialIndex: index)
+            }
+        }
     }
 
     // MARK: - Bottom Revision Section
@@ -332,7 +596,7 @@ struct DiaryDetailView: View {
                 Text("修改这篇日记")
                     .font(.system(size: 18.5, weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.primaryText)
-                Text("说话或打字告诉我要改的地方，文档会自动同步更新")
+                Text("说话或打字告诉我要改的地方，PDF 文档会自动同步更新")
                     .font(.system(size: 14))
                     .foregroundStyle(AppTheme.secondaryText)
             }
@@ -434,5 +698,45 @@ struct DiaryDetailView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Delicate L-Shaped Corner Ornaments for Keepsake Paper
+
+private struct KeepsakeCornerOrnaments: View {
+    private let arm: CGFloat = 14
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { path in
+                let w = geo.size.width
+                let h = geo.size.height
+
+                // Top-left
+                path.move(to: CGPoint(x: 0, y: arm))
+                path.addLine(to: CGPoint(x: 0, y: 0))
+                path.addLine(to: CGPoint(x: arm, y: 0))
+
+                // Top-right
+                path.move(to: CGPoint(x: w - arm, y: 0))
+                path.addLine(to: CGPoint(x: w, y: 0))
+                path.addLine(to: CGPoint(x: w, y: arm))
+
+                // Bottom-left
+                path.move(to: CGPoint(x: 0, y: h - arm))
+                path.addLine(to: CGPoint(x: 0, y: h))
+                path.addLine(to: CGPoint(x: arm, y: h))
+
+                // Bottom-right
+                path.move(to: CGPoint(x: w - arm, y: h))
+                path.addLine(to: CGPoint(x: w, y: h))
+                path.addLine(to: CGPoint(x: w, y: h - arm))
+            }
+            .stroke(
+                AppTheme.accent.opacity(0.42),
+                style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+            )
+        }
+        .allowsHitTesting(false)
     }
 }

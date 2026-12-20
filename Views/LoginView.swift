@@ -41,7 +41,7 @@ struct LoginView: View {
                         .opacity(appearAnimation ? 1.0 : 0.0)
 
                     VStack(spacing: 12) {
-                        Text("照片聊天回忆录")
+                        Text("VoxFrame")
                             .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
 

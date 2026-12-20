@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "1D0000000000000000000001"
-               BuildableName = "PhotoChatMemoir.app"
-               BlueprintName = "PhotoChatMemoir"
-               ReferencedContainer = "container:PhotoChatMemoir.xcodeproj">
+               BuildableName = "VoxFrame.app"
+               BlueprintName = "VoxFrame"
+               ReferencedContainer = "container:VoxFrame.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,9 +45,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "1D0000000000000000000001"
-            BuildableName = "PhotoChatMemoir.app"
-            BlueprintName = "PhotoChatMemoir"
-            ReferencedContainer = "container:PhotoChatMemoir.xcodeproj">
+            BuildableName = "VoxFrame.app"
+            BlueprintName = "VoxFrame"
+            ReferencedContainer = "container:VoxFrame.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,9 +62,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "1D0000000000000000000001"
-            BuildableName = "PhotoChatMemoir.app"
-            BlueprintName = "PhotoChatMemoir"
-            ReferencedContainer = "container:PhotoChatMemoir.xcodeproj">
+            BuildableName = "VoxFrame.app"
+            BlueprintName = "VoxFrame"
+            ReferencedContainer = "container:VoxFrame.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

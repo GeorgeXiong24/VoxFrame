@@ -53,7 +53,7 @@ struct DiaryView: View {
                         }
                     },
                     onShareDiary: { entry in
-                        if let url = appState.ensureDocxURL(for: entry.id) {
+                        if let url = appState.ensurePDFURL(for: entry.id) {
                             sharedFileItem = ShareableFileItem(url: url)
                         }
                     },
@@ -159,6 +159,7 @@ private struct DiaryOverviewLayer: View {
     let onCloseOverview: () -> Void
 
     @Environment(\.isSwipeDismissActive) private var isSwipeDismissActive
+    private var fontSettings: AppFontSettings { AppFontSettings.shared }
 
     private static let createdShortFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -318,37 +319,56 @@ private struct DiaryOverviewLayer: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.displayShortTitle)
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .font(.system(size: fontSettings.scaled(19), weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.primaryText)
                     .lineLimit(1)
 
-                // Concise memory time + location row
-                HStack(spacing: 8) {
+                // Concise memory time + condensed location row (time prioritized so it is never cut off)
+                HStack(spacing: 6) {
                     if !entry.shootingTime.isEmpty {
-                        Label(entry.shootingTime, systemImage: "calendar")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(AppTheme.accent)
-                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: fontSettings.scaled(12), weight: .semibold))
+                            Text(entry.shootingTime)
+                                .font(.system(size: fontSettings.scaled(13.5), weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(AppTheme.accent)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
                     } else {
-                        Label("记录于 \(Self.createdShortFormatter.string(from: entry.createdAt))", systemImage: "clock")
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock")
+                                .font(.system(size: fontSettings.scaled(12), weight: .medium))
+                            Text("记录于 \(Self.createdShortFormatter.string(from: entry.createdAt))")
+                                .font(.system(size: fontSettings.scaled(13.5), weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
                     }
 
-                    if !entry.location.isEmpty {
+                    let compactLoc = entry.displayCompactLocation
+                    if !compactLoc.isEmpty {
                         Text("·")
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.6))
-                        Text(entry.location)
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .lineLimit(1)
+                        HStack(spacing: 2) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: fontSettings.scaled(11.5), weight: .medium))
+                            Text(compactLoc)
+                                .font(.system(size: fontSettings.scaled(13.5)))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .layoutPriority(1)
                     }
                 }
 
                 if let firstPara = entry.paragraphs.first {
                     Text(firstPara)
-                        .font(.system(size: 15))
+                        .font(.system(size: fontSettings.scaled(15)))
                         .foregroundStyle(AppTheme.secondaryText)
                         .lineLimit(1)
                 }

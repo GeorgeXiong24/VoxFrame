@@ -52,6 +52,7 @@ struct MainChatView: View {
     @State private var isOrbInFlight: Bool = false
 
     private var tts: TextToSpeechService { TextToSpeechService.shared }
+    private var fontSettings: AppFontSettings { AppFontSettings.shared }
 
     /// Greeting stays centered ONLY when there is no active photo/chat and no outgoing orb in flight.
     /// Flies UP off-screen on chat start, flies back DOWN from off-screen top on "新对话".
@@ -246,7 +247,7 @@ struct MainChatView: View {
                 .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 6)
 
             Text("你好，\(appState.userProfile.displayName)！\n今天想聊点啥？")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.system(size: fontSettings.scaled(26), weight: .bold, design: .rounded))
                 .foregroundStyle(AppTheme.primaryText)
                 .multilineTextAlignment(.center)
                 .lineSpacing(6)
@@ -610,7 +611,7 @@ struct MainChatView: View {
             HStack {
                 Spacer(minLength: 52)
                 Text(message.text)
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(size: fontSettings.scaled(19), weight: .medium))
                     .foregroundStyle(.white)
                     .lineSpacing(5)
                     .padding(.horizontal, 17)
@@ -631,7 +632,7 @@ struct MainChatView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(message.text)
-                        .font(.system(size: 19.5, weight: .regular))
+                        .font(.system(size: fontSettings.scaled(19.5), weight: .regular))
                         .foregroundStyle(AppTheme.primaryText)
                         .lineSpacing(6)
                         .fixedSize(horizontal: false, vertical: true)
@@ -639,6 +640,7 @@ struct MainChatView: View {
                     // Refined Keepsake Diary Attachment Card when diary is finished
                     if let diaryID = message.linkedDiaryID {
                         Button {
+                            guard !appState.shouldSuppressMainChatTap else { return }
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             appState.openDiaryDirectly(id: diaryID)
                         } label: {
@@ -955,8 +957,9 @@ struct MainChatView: View {
             .opacity(isInputMorphing ? 0.0 : 1.0)
             .scaleEffect(isInputMorphing ? 0.92 : 1.0)
 
-            // Calm, refined circular photo picker beside input bar when active
-            if appState.hasActiveConversation || isOrbInFlight {
+            // Calm, refined circular photo picker beside input bar when active & keyboard is closed
+            // (Hidden while keyboard is open so typing has full width and zero overlap with dismiss-keyboard button)
+            if (appState.hasActiveConversation || isOrbInFlight) && !isKeyboardVisible {
                 PhotosPicker(
                     selection: $selectedPhotoItems,
                     maxSelectionCount: 9,

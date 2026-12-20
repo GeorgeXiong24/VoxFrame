@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct PhotoChatMemoirApp: App {
+struct VoxFrameApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

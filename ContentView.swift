@@ -22,6 +22,7 @@ struct ContentView: View {
                         // Main Chat with subtle Apple-style parallax shift in sync with sidebar
                         MainChatView(appState: appState)
                             .offset(x: sidebarProgress * 26)
+                            .allowsHitTesting(!isDraggingSidebar && !appState.isSidebarOpen)
                             .transition(.opacity)
 
                         // Silky interactive sidebar drawer (ignores keyboard so drawer never jumps on keyboard toggle)
@@ -80,9 +81,11 @@ struct ContentView: View {
 
                                 if appState.isSidebarOpen && value.translation.width < -12 {
                                     isDraggingSidebar = true
+                                    appState.isSidebarSwipeInProgress = true
                                 } else if !appState.isSidebarOpen && value.translation.width > 12 {
                                     // Allow swiping left-to-right from ANYWHERE on the main screen to open the left sidebar
                                     isDraggingSidebar = true
+                                    appState.isSidebarSwipeInProgress = true
                                     UIApplication.dismissKeyboard()
                                 } else {
                                     return
@@ -98,6 +101,8 @@ struct ContentView: View {
                         .onEnded { value in
                             guard isDraggingSidebar else { return }
                             isDraggingSidebar = false
+                            appState.isSidebarSwipeInProgress = false
+                            appState.lastSidebarSwipeEndTime = Date()
 
                             let velocityWidth = value.predictedEndTranslation.width
                             if appState.isSidebarOpen {

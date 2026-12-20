@@ -47,44 +47,87 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
     let displayName: String
     let subtitle: String
     let badge: String
-    let speedMultiplier: Float
-    let silenceScale: Float
+    let modelKind: OfflineNeuralModelKind
+    let speakerID: Int
 
-    static let presets: [OfflineVoiceStylePreset] = [
-        OfflineVoiceStylePreset(
-            id: "baker_warm",
-            displayName: "暖心温柔女声",
-            subtitle: "柔和从容、字字清晰，像贴心晚辈慢慢陪您聊家常",
-            badge: "最推荐",
-            speedMultiplier: 0.94,
-            silenceScale: 0.24
-        ),
-        OfflineVoiceStylePreset(
-            id: "baker_slow_clear",
-            displayName: "清晰慢读女声",
-            subtitle: "语速更舒缓、停顿更从容，长辈听起来毫不费力",
-            badge: "更清楚",
-            speedMultiplier: 0.84,
-            silenceScale: 0.30
-        ),
-        OfflineVoiceStylePreset(
-            id: "baker_lively",
-            displayName: "亲切轻快女声",
-            subtitle: "自然生动、节奏明快，适合轻松欢快地聊老照片",
-            badge: "更活泼",
-            speedMultiplier: 1.04,
-            silenceScale: 0.18
-        )
-    ]
+    /// Dynamically exposes only genuinely distinct bundled offline neural speakers.
+    static var availablePresets: [OfflineVoiceStylePreset] {
+        var list: [OfflineVoiceStylePreset] = []
+
+        if OfflineNeuralTTSEngine.isMatchaBundled {
+            list.append(
+                OfflineVoiceStylePreset(
+                    id: "baker_warm",
+                    displayName: "标贝温柔女声",
+                    subtitle: "纯正普通话女声，柔和清晰、像晚辈陪您聊家常（极速出声）",
+                    badge: "默认推荐",
+                    modelKind: .matchaBaker,
+                    speakerID: 0
+                )
+            )
+        }
+
+        if OfflineNeuralTTSEngine.isKokoroBundled {
+            list.append(contentsOf: [
+                OfflineVoiceStylePreset(
+                    id: "kokoro_zf_001",
+                    displayName: "清柔女声 · 小晴",
+                    subtitle: "Kokoro 多音色女声，清亮温婉、轻松亲切",
+                    badge: "女声",
+                    modelKind: .kokoroMultiLang,
+                    speakerID: 3
+                ),
+                OfflineVoiceStylePreset(
+                    id: "kokoro_zf_003",
+                    displayName: "知性女声 · 静雅",
+                    subtitle: "Kokoro 端庄温润女声，朗读长篇回忆日记格外有韵味",
+                    badge: "女声",
+                    modelKind: .kokoroMultiLang,
+                    speakerID: 5
+                ),
+                OfflineVoiceStylePreset(
+                    id: "kokoro_zm_009",
+                    displayName: "温暖男声 · 明朗",
+                    subtitle: "Kokoro 温和醇厚男声，沉稳舒心、字字清楚",
+                    badge: "男声",
+                    modelKind: .kokoroMultiLang,
+                    speakerID: 58
+                ),
+                OfflineVoiceStylePreset(
+                    id: "kokoro_zm_010",
+                    displayName: "沉稳男声 · 志远",
+                    subtitle: "Kokoro 磁性质感男声，从容大气、适合朗读回忆录",
+                    badge: "男声",
+                    modelKind: .kokoroMultiLang,
+                    speakerID: 59
+                )
+            ])
+        }
+
+        if list.isEmpty {
+            list.append(
+                OfflineVoiceStylePreset(
+                    id: "baker_warm",
+                    displayName: "标贝温柔女声",
+                    subtitle: "纯正普通话离线神经女声",
+                    badge: "默认推荐",
+                    modelKind: .matchaBaker,
+                    speakerID: 0
+                )
+            )
+        }
+
+        return list
+    }
 
     static var defaultPreset: OfflineVoiceStylePreset {
-        presets[0]
+        availablePresets[0]
     }
 }
 
-/// 100% On-Device Offline Mandarin Neural Speech Service powered by Sherpa-ONNX Matcha-TTS (Data Baker zh).
-/// Runs completely locally on iPhone with ZERO internet requests, ZERO API keys, ~0.2-0.4s latency,
-/// in-memory WAV caching for instant replay, and graceful Apple system fallback only if models are absent.
+/// 100% On-Device Offline Mandarin Neural Speech Service powered by Sherpa-ONNX.
+/// Features chunked pipelined synthesis so even 500-character diaries begin speaking in ~0.3s
+/// while subsequent sentences synthesize seamlessly in the background.
 @Observable
 @MainActor
 final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
@@ -92,13 +135,13 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
 
     /// ID of the message/item currently playing audio.
     var speakingID: String? = nil
-    /// ID of the message/item currently synthesizing audio on-device.
+    /// ID of the message/item currently synthesizing the first chunk on-device.
     var loadingID: String? = nil
     /// Whether AI responses automatically read aloud when received.
     var isAutoSpeakEnabled: Bool = true
-    /// Selected offline neural voice style preset.
+    /// Selected offline neural voice timbre preset.
     var selectedStyleID: String = OfflineVoiceStylePreset.defaultPreset.id
-    /// Fine-grained speed adjustment preset.
+    /// Speaking speed preset (cleanly independent from voice timbre).
     var speedPreset: SpeechSpeedPreset = .gentle
     /// Optional switch if user explicitly wants to use Apple's built-in voice.
     var useSystemAppleVoice: Bool = false
@@ -108,23 +151,24 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     private var activeSynthesisTask: Task<Void, Never>? = nil
     private var audioPlayer: AVAudioPlayer? = nil
     private var playbackGeneration: Int = 0
+    private var chunkFinishContinuation: CheckedContinuation<Bool, Never>? = nil
 
-    // Lightweight in-memory WAV cache for instant 0ms replay
+    // Lightweight in-memory per-chunk WAV cache for instant 0ms replay
     private var audioCache: [String: Data] = [:]
     private var audioCacheOrder: [String] = []
-    private let maxCachedClips = 24
+    private let maxCachedClips = 48
 
     // Fallback Apple synthesizer (used only if user enables system voice or models aren't bundled)
     private let fallbackSynthesizer = AVSpeechSynthesizer()
     private var pendingFallbackUtterances: Int = 0
 
     private static let autoSpeakDefaultsKey = "pcm_auto_speak_enabled_v1"
-    private static let styleIDDefaultsKey = "pcm_offline_neural_style_id_v1"
+    private static let styleIDDefaultsKey = "pcm_offline_neural_style_id_v2"
     private static let speedPresetDefaultsKey = "pcm_speech_speed_preset_v1"
     private static let useSystemAppleDefaultsKey = "pcm_use_system_apple_tts_v2"
 
     var currentStylePreset: OfflineVoiceStylePreset {
-        OfflineVoiceStylePreset.presets.first(where: { $0.id == selectedStyleID })
+        OfflineVoiceStylePreset.availablePresets.first(where: { $0.id == selectedStyleID })
             ?? OfflineVoiceStylePreset.defaultPreset
     }
 
@@ -146,8 +190,10 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         }
 
         if let savedStyle = UserDefaults.standard.string(forKey: Self.styleIDDefaultsKey),
-           OfflineVoiceStylePreset.presets.contains(where: { $0.id == savedStyle }) {
+           OfflineVoiceStylePreset.availablePresets.contains(where: { $0.id == savedStyle }) {
             selectedStyleID = savedStyle
+        } else {
+            selectedStyleID = OfflineVoiceStylePreset.defaultPreset.id
         }
 
         if let savedSpeed = UserDefaults.standard.string(forKey: Self.speedPresetDefaultsKey),
@@ -183,13 +229,6 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         useSystemAppleVoice = false
         UserDefaults.standard.set(styleID, forKey: Self.styleIDDefaultsKey)
         UserDefaults.standard.set(false, forKey: Self.useSystemAppleDefaultsKey)
-
-        // Keep speedPreset aligned with the style preset for intuitive UX
-        switch styleID {
-        case "baker_slow_clear": setSpeedPreset(.slow)
-        case "baker_lively": setSpeedPreset(.normal)
-        default: setSpeedPreset(.gentle)
-        }
     }
 
     func setSpeedPreset(_ preset: SpeechSpeedPreset) {
@@ -228,8 +267,7 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         speak(
             id: previewID,
             text: sample,
-            overrideSpeed: preset.speedMultiplier,
-            overrideSilenceScale: preset.silenceScale,
+            overridePreset: preset,
             forceOfflineNeural: true
         )
     }
@@ -237,6 +275,7 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     func speak(
         id: String,
         text: String,
+        overridePreset: OfflineVoiceStylePreset? = nil,
         overrideSpeed: Float? = nil,
         overrideSilenceScale: Float? = nil,
         forceOfflineNeural: Bool = false
@@ -255,36 +294,29 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             return
         }
 
+        let preset = overridePreset ?? currentStylePreset
         let speed = overrideSpeed ?? speedPreset.neuralSpeed
         let silenceScale = overrideSilenceScale ?? speedPreset.neuralSilenceScale
-        let cacheKey = "\(String(format: "%.2f", speed))|\(String(format: "%.2f", silenceScale))|\(cleaned)"
+        let chunks = splitIntoSpeechChunks(cleaned)
+        guard !chunks.isEmpty else { return }
 
-        if let cachedWAV = audioCache[cacheKey] {
-            playWAVData(cachedWAV, id: id, generation: currentGen, fallbackText: cleaned)
-            return
+        // If first chunk isn't already cached, show brief loading state only until chunk 0 is ready (~0.3s)
+        let firstCacheKey = makeCacheKey(preset: preset, speed: speed, silenceScale: silenceScale, chunk: chunks[0])
+        if audioCache[firstCacheKey] == nil {
+            loadingID = id
         }
 
-        loadingID = id
         activeSynthesisTask = Task { [weak self] in
             guard let self else { return }
-            let wavData = await Task.detached(priority: .userInitiated) {
-                await OfflineNeuralTTSEngine.shared.synthesizeToWAV(
-                    text: cleaned,
-                    speed: speed,
-                    silenceScale: silenceScale
-                )
-            }.value
-
-            guard !Task.isCancelled, self.playbackGeneration == currentGen else { return }
-            self.loadingID = nil
-
-            if let wavData, !wavData.isEmpty {
-                self.isOfflineNeuralReady = true
-                self.storeInCache(key: cacheKey, data: wavData)
-                self.playWAVData(wavData, id: id, generation: currentGen, fallbackText: cleaned)
-            } else {
-                self.speakWithOfflineAppleFallback(id: id, text: cleaned)
-            }
+            await self.runPipelinedNeuralPlayback(
+                id: id,
+                chunks: chunks,
+                preset: preset,
+                speed: speed,
+                silenceScale: silenceScale,
+                generation: currentGen,
+                fullFallbackText: cleaned
+            )
         }
     }
 
@@ -293,6 +325,12 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         activeSynthesisTask?.cancel()
         activeSynthesisTask = nil
         loadingID = nil
+
+        // Unblock any awaiting chunk playback cleanly
+        if let continuation = chunkFinishContinuation {
+            chunkFinishContinuation = nil
+            continuation.resume(returning: false)
+        }
 
         if let player = audioPlayer {
             player.delegate = nil
@@ -314,10 +352,107 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         }
     }
 
-    // MARK: - Playback & Cache Helpers
+    // MARK: - Pipelined Chunk Synthesis & Seamless Playback
 
-    private func playWAVData(_ data: Data, id: String, generation: Int, fallbackText: String) {
-        guard playbackGeneration == generation else { return }
+    private func runPipelinedNeuralPlayback(
+        id: String,
+        chunks: [String],
+        preset: OfflineVoiceStylePreset,
+        speed: Float,
+        silenceScale: Float,
+        generation: Int,
+        fullFallbackText: String
+    ) async {
+        // Synthesize chunk 0 immediately
+        var currentChunkTask = startChunkSynthesisTask(
+            chunk: chunks[0],
+            preset: preset,
+            speed: speed,
+            silenceScale: silenceScale
+        )
+
+        var playedAnyChunk = false
+
+        for index in chunks.indices {
+            guard !Task.isCancelled, playbackGeneration == generation else {
+                currentChunkTask.cancel()
+                return
+            }
+
+            let wavData = await currentChunkTask.value
+
+            guard !Task.isCancelled, playbackGeneration == generation else { return }
+
+            // Pre-synthesize the NEXT chunk concurrently while the current chunk is playing!
+            var nextChunkTask: Task<Data?, Never>? = nil
+            if index + 1 < chunks.count {
+                nextChunkTask = startChunkSynthesisTask(
+                    chunk: chunks[index + 1],
+                    preset: preset,
+                    speed: speed,
+                    silenceScale: silenceScale
+                )
+            }
+
+            if index == 0 {
+                loadingID = nil
+            }
+
+            if let wavData, !wavData.isEmpty {
+                isOfflineNeuralReady = true
+                let cacheKey = makeCacheKey(preset: preset, speed: speed, silenceScale: silenceScale, chunk: chunks[index])
+                storeInCache(key: cacheKey, data: wavData)
+
+                let finishedNormally = await playWAVChunkAndWait(wavData, id: id, generation: generation)
+                playedAnyChunk = true
+
+                if !finishedNormally || Task.isCancelled || playbackGeneration != generation {
+                    nextChunkTask?.cancel()
+                    return
+                }
+            } else if !playedAnyChunk {
+                nextChunkTask?.cancel()
+                speakWithOfflineAppleFallback(id: id, text: fullFallbackText)
+                return
+            }
+
+            if let nextTask = nextChunkTask {
+                currentChunkTask = nextTask
+            }
+        }
+
+        // All chunks finished cleanly
+        if playbackGeneration == generation {
+            audioPlayer = nil
+            speakingID = nil
+            loadingID = nil
+            deactivateAudioSessionAsync()
+        }
+    }
+
+    private func startChunkSynthesisTask(
+        chunk: String,
+        preset: OfflineVoiceStylePreset,
+        speed: Float,
+        silenceScale: Float
+    ) -> Task<Data?, Never> {
+        let cacheKey = makeCacheKey(preset: preset, speed: speed, silenceScale: silenceScale, chunk: chunk)
+        if let cached = audioCache[cacheKey] {
+            return Task { cached }
+        }
+        return Task.detached(priority: .userInitiated) {
+            await OfflineNeuralTTSEngine.shared.synthesizeToWAV(
+                text: chunk,
+                modelKind: preset.modelKind,
+                speakerID: preset.speakerID,
+                speed: speed,
+                silenceScale: silenceScale
+            )
+        }
+    }
+
+    private func playWAVChunkAndWait(_ data: Data, id: String, generation: Int) async -> Bool {
+        guard playbackGeneration == generation else { return false }
 
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
@@ -330,16 +465,106 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             player.prepareToPlay()
             self.audioPlayer = player
             self.speakingID = id
-            if !player.play() {
-                self.audioPlayer = nil
-                self.speakingID = nil
-                speakWithOfflineAppleFallback(id: id, text: fallbackText)
+
+            return await withCheckedContinuation { continuation in
+                // Safety: resume any dangling continuation if somehow still present
+                if let existing = self.chunkFinishContinuation {
+                    self.chunkFinishContinuation = nil
+                    existing.resume(returning: false)
+                }
+                self.chunkFinishContinuation = continuation
+                if !player.play() {
+                    self.audioPlayer = nil
+                    let cont = self.chunkFinishContinuation
+                    self.chunkFinishContinuation = nil
+                    cont?.resume(returning: false)
+                }
             }
         } catch {
             self.audioPlayer = nil
-            self.speakingID = nil
-            speakWithOfflineAppleFallback(id: id, text: fallbackText)
+            return false
         }
+    }
+
+    /// Splits long text (e.g. a full diary) into natural short speech chunks so the very first chunk
+    /// synthesizes in ~0.3s and subsequent chunks pipeline seamlessly while audio is playing.
+    private func splitIntoSpeechChunks(_ text: String) -> [String] {
+        let paragraphs = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        let sentenceTerminators: Set<Character> = ["。", "！", "？", "；", "!", "?", ";"]
+        let softBreaks: Set<Character> = ["，", "、", ",", "：", ":"]
+
+        var rawSentences: [String] = []
+        for para in paragraphs {
+            var current = ""
+            for ch in para {
+                current.append(ch)
+                if sentenceTerminators.contains(ch) {
+                    let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { rawSentences.append(trimmed) }
+                    current = ""
+                }
+            }
+            let tail = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tail.isEmpty {
+                rawSentences.append(tail)
+            }
+        }
+
+        // Break overly long sentences at commas, and pack short sentences into ~32-55 char chunks
+        var chunks: [String] = []
+        var buffer = ""
+
+        for sentence in rawSentences {
+            let maxChunkLen = chunks.isEmpty ? 34 : 58
+
+            if sentence.count > maxChunkLen {
+                if !buffer.isEmpty {
+                    chunks.append(buffer)
+                    buffer = ""
+                }
+                var sub = ""
+                for ch in sentence {
+                    sub.append(ch)
+                    if sub.count >= (chunks.isEmpty ? 22 : 36), softBreaks.contains(ch) {
+                        chunks.append(sub.trimmingCharacters(in: .whitespacesAndNewlines))
+                        sub = ""
+                    } else if sub.count >= maxChunkLen {
+                        chunks.append(sub.trimmingCharacters(in: .whitespacesAndNewlines))
+                        sub = ""
+                    }
+                }
+                let rem = sub.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rem.isEmpty {
+                    buffer = rem
+                }
+            } else if buffer.isEmpty {
+                buffer = sentence
+            } else if buffer.count + sentence.count <= maxChunkLen {
+                buffer += sentence
+            } else {
+                chunks.append(buffer)
+                buffer = sentence
+            }
+        }
+
+        if !buffer.isEmpty {
+            chunks.append(buffer)
+        }
+
+        return chunks.filter { !$0.isEmpty }
+    }
+
+    private func makeCacheKey(
+        preset: OfflineVoiceStylePreset,
+        speed: Float,
+        silenceScale: Float,
+        chunk: String
+    ) -> String {
+        "\(preset.id)|\(String(format: "%.2f", speed))|\(String(format: "%.2f", silenceScale))|\(chunk)"
     }
 
     private func storeInCache(key: String, data: Data) {
@@ -435,8 +660,13 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         Task { @MainActor in
             if self.audioPlayer === player {
                 self.audioPlayer = nil
-                self.speakingID = nil
-                self.deactivateAudioSessionAsync()
+                if let cont = self.chunkFinishContinuation {
+                    self.chunkFinishContinuation = nil
+                    cont.resume(returning: flag)
+                } else {
+                    self.speakingID = nil
+                    self.deactivateAudioSessionAsync()
+                }
             }
         }
     }
@@ -445,8 +675,13 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         Task { @MainActor in
             if self.audioPlayer === player {
                 self.audioPlayer = nil
-                self.speakingID = nil
-                self.deactivateAudioSessionAsync()
+                if let cont = self.chunkFinishContinuation {
+                    self.chunkFinishContinuation = nil
+                    cont.resume(returning: false)
+                } else {
+                    self.speakingID = nil
+                    self.deactivateAudioSessionAsync()
+                }
             }
         }
     }

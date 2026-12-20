@@ -25,6 +25,7 @@ struct VoiceTranscriptReviewOverlay: View {
     @State private var isRecordingCorrection: Bool = false
     @State private var isCancellingCorrection: Bool = false
     @State private var correctionStartTime: Date? = nil
+    @State private var pressStartGlobalY: CGFloat? = nil
     @State private var startTask: Task<Void, Never>? = nil
 
     // AI revision state
@@ -213,11 +214,10 @@ struct VoiceTranscriptReviewOverlay: View {
                 )
                 .shadow(color: Color.black.opacity(0.20), radius: 30, x: 0, y: 14)
                 .padding(.horizontal, 16)
-                .scaleEffect(cardVisible ? 1.0 : 0.88)
+                .padding(.bottom, 22)
+                .scaleEffect(cardVisible ? 1.0 : 0.92, anchor: .bottom)
                 .opacity(cardVisible ? 1.0 : 0.0)
-                .offset(y: cardVisible ? 0 : 24)
-
-                Spacer(minLength: 18)
+                .offset(y: cardVisible ? 0 : 28)
             }
         }
         .onAppear {
@@ -558,7 +558,7 @@ struct VoiceTranscriptReviewOverlay: View {
                     HStack(spacing: 6) {
                         Image(systemName: isCancellingCorrection ? "xmark.circle.fill" : "arrow.up")
                             .font(.system(size: 14, weight: .semibold))
-                        Text(isCancellingCorrection ? "松开取消本次修改" : "上滑可取消本次修改")
+                        Text(isCancellingCorrection ? "松手将取消本次修改 · 手指下滑可恢复" : "上滑可取消本次修改")
                             .font(.system(size: 14.5, weight: .semibold))
                     }
                     .foregroundStyle(isCancellingCorrection ? Color(red: 0.86, green: 0.22, blue: 0.20) : AppTheme.secondaryText)
@@ -573,15 +573,20 @@ struct VoiceTranscriptReviewOverlay: View {
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        // Instant 0ms finger-down hold gesture (dedicated solely to hold-to-speak)
+        // Instant 0ms finger-down hold gesture in GLOBAL screen coordinates:
+        // Immune to any view layout shift — a stationary finger ALWAYS has deltaY == 0
+        // and can NEVER accidentally trigger upward-swipe cancellation!
         .gesture(
-            DragGesture(minimumDistance: 0)
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { value in
                     guard !isApplyingCorrection else { return }
                     if !isRecordingCorrection {
+                        pressStartGlobalY = value.startLocation.y
                         beginCorrectionRecording()
                     }
-                    let shouldCancel = value.translation.height < -48
+                    let startY = pressStartGlobalY ?? value.startLocation.y
+                    let globalDeltaY = value.location.y - startY
+                    let shouldCancel = globalDeltaY < -68
                     if shouldCancel != isCancellingCorrection {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         withAnimation(.easeInOut(duration: 0.16)) {
@@ -590,6 +595,7 @@ struct VoiceTranscriptReviewOverlay: View {
                     }
                 }
                 .onEnded { _ in
+                    pressStartGlobalY = nil
                     finishCorrectionRecording()
                 }
         )
@@ -623,6 +629,12 @@ struct VoiceTranscriptReviewOverlay: View {
                 let cleanSuggestion = result.suggestedText?.trimmingCharacters(in: .whitespacesAndNewlines)
 
                 await MainActor.run {
+                    // Never shift layout or start TTS if the user has already started speaking or applying a correction!
+                    guard !isRecordingCorrection, !isApplyingCorrection else {
+                        isInspectingTranscript = false
+                        return
+                    }
+
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
                         isInspectingTranscript = false
                         aiNeedsClarification = result.needsClarification
@@ -641,6 +653,10 @@ struct VoiceTranscriptReviewOverlay: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
+                    guard !isRecordingCorrection, !isApplyingCorrection else {
+                        isInspectingTranscript = false
+                        return
+                    }
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isInspectingTranscript = false
                         aiNeedsClarification = false
@@ -654,7 +670,10 @@ struct VoiceTranscriptReviewOverlay: View {
     // MARK: - Recording & AI Correction Logic
 
     private func beginCorrectionRecording() {
-        // Stop AI voice immediately so the microphone captures cleanly
+        // Immediately cancel any pending AI inspection & stop AI voice so the card never expands or speaks mid-hold
+        inspectionTask?.cancel()
+        inspectionTask = nil
+        isInspectingTranscript = false
         tts.stop(deactivateSession: false)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         correctionStartTime = Date()

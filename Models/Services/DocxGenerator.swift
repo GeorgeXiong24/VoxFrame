@@ -301,7 +301,7 @@ enum DocxGenerator {
               <w:sz w:val="20"/>
               <w:szCs w:val="20"/>
             </w:rPr>
-            <w:t xml:space="preserve">—— 由「照片聊天回忆录」整理珍藏</w:t>
+            <w:t xml:space="preserve">—— 由「VoxFrame」整理珍藏</w:t>
           </w:r>
         </w:p>
         """

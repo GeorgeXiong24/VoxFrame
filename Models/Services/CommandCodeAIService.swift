@@ -32,6 +32,7 @@ enum AIServiceError: LocalizedError {
 struct AIChatReply {
     let displayText: String
     let extractedMemory: ExtractedMemoryPatch?
+    let shouldGenerateDiary: Bool
 }
 
 struct ExtractedMemoryPatch: Decodable {
@@ -389,24 +390,33 @@ final class CommandCodeAIService {
         return "data:image/jpeg;base64,\(jpeg.base64EncodedString())"
     }
 
-    /// Strips the hidden `[[MEM:{...}]]` tag from the displayed reply and parses the memory patch.
+    /// Strips the hidden `[[MEM:{...}]]` and `[[ACTION:GENERATE_DIARY]]` tags from the displayed reply.
     static func parseChatReply(_ raw: String) -> AIChatReply {
-        var displayText = raw
+        var working = raw
         var patch: ExtractedMemoryPatch? = nil
+        var shouldGenerateDiary = false
 
-        if let startRange = raw.range(of: "[[MEM:") {
-            let afterStart = raw[startRange.upperBound...]
+        if working.contains("[[ACTION:GENERATE_DIARY]]") {
+            shouldGenerateDiary = true
+            working = working.replacingOccurrences(of: "[[ACTION:GENERATE_DIARY]]", with: "")
+        }
+
+        var displayText = working
+
+        if let startRange = working.range(of: "[[MEM:") {
+            let afterStart = working[startRange.upperBound...]
             if let endRange = afterStart.range(of: "]]") {
                 let jsonString = String(afterStart[..<endRange.lowerBound])
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if let data = jsonString.data(using: .utf8) {
                     patch = try? JSONDecoder().decode(ExtractedMemoryPatch.self, from: data)
                 }
-                displayText = String(raw[..<startRange.lowerBound])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let before = String(working[..<startRange.lowerBound])
+                let after = String(afterStart[endRange.upperBound...])
+                displayText = (before + after).trimmingCharacters(in: .whitespacesAndNewlines)
             } else {
                 // Incomplete tag fallback: still strip from visible text
-                displayText = String(raw[..<startRange.lowerBound])
+                displayText = String(working[..<startRange.lowerBound])
                     .trimmingCharacters(in: .whitespacesAndNewlines)
             }
         }
@@ -416,7 +426,11 @@ final class CommandCodeAIService {
             .replacingOccurrences(of: "**", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return AIChatReply(displayText: displayText.isEmpty ? raw : displayText, extractedMemory: patch)
+        return AIChatReply(
+            displayText: displayText.isEmpty ? (shouldGenerateDiary ? "好嘞，我这就把您的回忆整理成日记，马上就好～" : raw) : displayText,
+            extractedMemory: patch,
+            shouldGenerateDiary: shouldGenerateDiary
+        )
     }
 
     /// Extracts the first top-level JSON object from an LLM response (even if wrapped in code fences).

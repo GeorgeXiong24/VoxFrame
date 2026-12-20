@@ -13,6 +13,9 @@ xcuserdata/
 *.ipa
 *.dSYM.zip
 *.dSYM
+IDEWorkspaceChecks.plist
+WorkspaceSettings.xcsettings
+*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration/
 
 # macOS
 .DS_Store
@@ -55,6 +58,7 @@ MemoirMedia/
 Diaries/
 resource/
 *.docx
+*.pdf
 
 # Local signing & API key config (never commit secrets)
 Local.xcconfig
@@ -66,5 +70,8 @@ Secrets.xcconfig
 # Bundled large offline neural TTS ONNX model weights & archives
 TTSModels/
 *.onnx
+*.bin
+*.fst
 *.tar.bz2
 *.xcframework/
+*.xcframework.zip

@@ -29,6 +29,65 @@ enum AppTheme {
     )
 }
 
+// MARK: - Global Font Size Settings
+
+@Observable
+@MainActor
+final class AppFontSettings {
+    static let shared = AppFontSettings()
+
+    static let minScale: Double = 0.85
+    static let maxScale: Double = 1.60
+    static let defaultScale: Double = 1.00
+
+    private static let defaultsKey = "pcm_app_font_scale_v1"
+
+    /// Multiplier applied to readable text across the app (default 1.0).
+    var scale: Double {
+        didSet {
+            let clamped = min(Self.maxScale, max(Self.minScale, scale))
+            if clamped != scale {
+                scale = clamped
+                return
+            }
+            UserDefaults.standard.set(scale, forKey: Self.defaultsKey)
+        }
+    }
+
+    var isDefault: Bool {
+        abs(scale - Self.defaultScale) < 0.015
+    }
+
+    var sizeLabel: String {
+        switch scale {
+        case ..<0.92: return "偏小"
+        case 0.92..<0.98: return "较小"
+        case 0.98..<1.03: return "默认"
+        case 1.03..<1.20: return "较大"
+        case 1.20..<1.40: return "大号"
+        default: return "特大"
+        }
+    }
+
+    private init() {
+        let saved = UserDefaults.standard.double(forKey: Self.defaultsKey)
+        if saved >= Self.minScale && saved <= Self.maxScale {
+            self.scale = saved
+        } else {
+            self.scale = Self.defaultScale
+        }
+    }
+
+    func scaled(_ base: CGFloat, maxScale: Double? = nil) -> CGFloat {
+        let effectiveScale = maxScale.map { min(scale, $0) } ?? scale
+        return (base * CGFloat(effectiveScale)).rounded(.toNearestOrAwayFromZero)
+    }
+
+    func resetToDefault() {
+        scale = Self.defaultScale
+    }
+}
+
 // MARK: - User Profile Models
 
 enum UserGender: String, CaseIterable, Identifiable {
@@ -255,18 +314,91 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
     var location: String
     var paragraphs: [String]
     var photoFilenames: [String]
-    var docxFilename: String
+    var pdfFilename: String
     let createdAt: Date
     var updatedAt: Date
     var revisionHistory: [DiaryRevisionMessage]
 
-    var docxURL: URL {
-        LocalMemoirStore.docxURL(for: docxFilename)
+    var pdfURL: URL {
+        LocalMemoirStore.pdfURL(for: pdfFilename)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, sourceSessionID, title, shootingTime, location, paragraphs, photoFilenames
+        case pdfFilename, docxFilename
+        case createdAt, updatedAt, revisionHistory
+    }
+
+    init(
+        id: UUID,
+        sourceSessionID: UUID?,
+        title: String,
+        shootingTime: String,
+        location: String,
+        paragraphs: [String],
+        photoFilenames: [String],
+        pdfFilename: String,
+        createdAt: Date,
+        updatedAt: Date,
+        revisionHistory: [DiaryRevisionMessage]
+    ) {
+        self.id = id
+        self.sourceSessionID = sourceSessionID
+        self.title = title
+        self.shootingTime = shootingTime
+        self.location = location
+        self.paragraphs = paragraphs
+        self.photoFilenames = photoFilenames
+        self.pdfFilename = pdfFilename
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.revisionHistory = revisionHistory
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        sourceSessionID = try c.decodeIfPresent(UUID.self, forKey: .sourceSessionID)
+        title = try c.decode(String.self, forKey: .title)
+        shootingTime = try c.decode(String.self, forKey: .shootingTime)
+        location = try c.decode(String.self, forKey: .location)
+        paragraphs = try c.decode([String].self, forKey: .paragraphs)
+        photoFilenames = try c.decode([String].self, forKey: .photoFilenames)
+        if let pdf = try c.decodeIfPresent(String.self, forKey: .pdfFilename), !pdf.isEmpty {
+            pdfFilename = pdf
+        } else if let legacyDocx = try c.decodeIfPresent(String.self, forKey: .docxFilename), !legacyDocx.isEmpty {
+            pdfFilename = legacyDocx.replacingOccurrences(of: ".docx", with: ".pdf")
+        } else {
+            pdfFilename = LocalMemoirStore.makeUniquePDFFilename(for: title, diaryID: id)
+        }
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        revisionHistory = try c.decodeIfPresent([DiaryRevisionMessage].self, forKey: .revisionHistory) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(sourceSessionID, forKey: .sourceSessionID)
+        try c.encode(title, forKey: .title)
+        try c.encode(shootingTime, forKey: .shootingTime)
+        try c.encode(location, forKey: .location)
+        try c.encode(paragraphs, forKey: .paragraphs)
+        try c.encode(photoFilenames, forKey: .photoFilenames)
+        try c.encode(pdfFilename, forKey: .pdfFilename)
+        try c.encode(createdAt, forKey: .createdAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(revisionHistory, forKey: .revisionHistory)
     }
 
     /// Clean overview title with redundant leading date/time stripped (since time is shown below).
     var displayShortTitle: String {
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.stripLeadingTimePrefix(from: title, shootingTime: shootingTime)
+    }
+
+    /// Reusable helper that strips leading date/time/season prefixes so history & diary titles lead with the story summary.
+    static func stripLeadingTimePrefix(from rawTitle: String, shootingTime: String = "") -> String {
+        let trimmedTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedTime = shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "·-—–:：,，、"))
 
@@ -298,6 +430,54 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         }
 
         return candidate.isEmpty ? trimmedTitle : candidate
+    }
+
+    /// Concise location label (e.g. "西班牙马德里伯纳乌球场" -> "西班牙伯纳乌") so both time & location fit cleanly in Diary overview cards.
+    var displayCompactLocation: String {
+        let raw = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard raw.count > 6 else { return raw }
+
+        // Remove common verbose administrative/venue suffixes
+        var compact = raw
+            .replacingOccurrences(of: "中华人民共和国", with: "")
+            .replacingOccurrences(of: "自治区", with: "")
+            .replacingOccurrences(of: "特别行政区", with: "")
+            .replacingOccurrences(of: "风景区", with: "")
+            .replacingOccurrences(of: "旅游区", with: "")
+            .replacingOccurrences(of: "体育场", with: "")
+            .replacingOccurrences(of: "足球场", with: "")
+            .replacingOccurrences(of: "球场", with: "")
+            .replacingOccurrences(of: "公园", with: "")
+            .replacingOccurrences(of: " ", with: "")
+
+        // If separated by punctuation (e.g. "西班牙·马德里·伯纳乌" or "浙江/杭州/西湖"), keep first + last meaningful parts
+        let delimiters = CharacterSet(charactersIn: "·,，、/|-— ")
+        let parts = compact.components(separatedBy: delimiters).filter { !$0.isEmpty }
+        if parts.count >= 3 {
+            let joined = parts.first! + parts.last!
+            if joined.count <= 8 {
+                return joined
+            }
+        }
+
+        // Condense Chinese "XX省YY市ZZ..." -> keep city + landmark or country + landmark
+        if let cityRange = compact.range(of: #"^.+?省(.+?市)"#, options: .regularExpression) {
+            let withoutProv = compact.replacingOccurrences(of: #"^.+?省"#, with: "", options: .regularExpression)
+            if withoutProv.count >= 2 && cityRange.lowerBound == compact.startIndex {
+                compact = withoutProv
+            }
+        }
+        compact = compact
+            .replacingOccurrences(of: "市", with: "")
+            .replacingOccurrences(of: "省", with: "")
+
+        // For long compound names like "西班牙马德里伯纳乌" (> 7 chars), keep leading 3 chars + trailing 3 chars
+        if compact.count > 7 {
+            let prefix3 = String(compact.prefix(3))
+            let suffix3 = String(compact.suffix(3))
+            return prefix3 + suffix3
+        }
+        return compact
     }
 
     /// Best-effort chronological date parsed from `shootingTime` (supports exact dates, seasons, festivals, and relative years).
@@ -451,7 +631,15 @@ final class AppState {
 
     // Navigation & Sidebar
     var isSidebarOpen: Bool = false
+    /// Tracks active horizontal sidebar drag + brief cooldown so swiping right over chat cards (like "查看这篇日记")
+    /// NEVER accidentally triggers a button tap underneath!
+    var isSidebarSwipeInProgress: Bool = false
+    var lastSidebarSwipeEndTime: Date = .distantPast
     var showDiaryView: Bool = false
+
+    var shouldSuppressMainChatTap: Bool {
+        isSidebarOpen || isSidebarSwipeInProgress || Date().timeIntervalSince(lastSidebarSwipeEndTime) < 0.28
+    }
     /// When set while `showDiaryView` is true, DiaryView jumps directly into that specific diary.
     var activeDiaryID: UUID? = nil
     var historyItems: [ChatHistoryItem] = []
@@ -488,8 +676,8 @@ final class AppState {
     var isAddingMoreDetails: Bool = false
 
     // Sidebar History Export State
-    var isExportingSessionDocx: Bool = false
-    var exportStatusText: String = "正在总结聊天记录并生成 Word..."
+    var isExportingSessionPDF: Bool = false
+    var exportStatusText: String = "正在总结聊天记录并生成精美 PDF..."
 
     // Diary Revisions State
     var isRevisingDiary: Bool = false
@@ -609,13 +797,20 @@ final class AppState {
                     self.isAIThinking = false
                     self.isAddingMoreDetails = false
                     self.messages.append(aiMsg)
-                    self.aiQuestionCount += 1
+                    if !reply.shouldGenerateDiary {
+                        self.aiQuestionCount += 1
+                    }
                 }
-                TextToSpeechService.shared.autoSpeakIfEnabled(
-                    id: "msg_\(aiMsg.id.uuidString)",
-                    text: aiMsg.text
-                )
                 self.persistCurrentSession()
+
+                if reply.shouldGenerateDiary {
+                    self.generateDiaryFromCurrentConversation()
+                } else {
+                    TextToSpeechService.shared.autoSpeakIfEnabled(
+                        id: "msg_\(aiMsg.id.uuidString)",
+                        text: aiMsg.text
+                    )
+                }
             } catch {
                 guard self.currentSessionID == sessionID else { return }
                 let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
@@ -632,7 +827,7 @@ final class AppState {
         }
     }
 
-    /// Appends user's message and triggers AI follow-up reply.
+    /// Appends user's message and triggers AI follow-up reply (or built-in diary generation if requested).
     func commitUserMessage(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -646,8 +841,48 @@ final class AppState {
         }
         persistCurrentSession()
 
+        // Directly trigger built-in diary generation if user clearly asks to wrap up & generate diary
+        if shouldDirectlyTriggerDiaryGeneration(for: trimmed) {
+            generateDiaryFromCurrentConversation()
+            return
+        }
+
         let targetSessionID = currentSessionID
         requestFollowUpReply(sessionID: targetSessionID)
+    }
+
+    private func shouldDirectlyTriggerDiaryGeneration(for text: String) -> Bool {
+        guard !isGeneratingDiary else { return false }
+        let hasSubstantiveContext = !confirmedPhotos.isEmpty || messages.filter({ $0.role == .user }).count >= 2
+        guard hasSubstantiveContext else { return false }
+
+        let normalized = text
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "，", with: "")
+            .replacingOccurrences(of: "。", with: "")
+
+        // Guard against negations like "先别生成日记" / "还没说完不要写日记"
+        let negations = ["先别", "不要", "别生成", "不生成", "别写", "不写", "还没说完", "等一下", "等等", "暂不", "先不"]
+        if negations.contains(where: { normalized.contains($0) }) {
+            return false
+        }
+
+        let explicitPhrases = [
+            "生成日记", "写日记吧", "写日记了", "写成日记", "整理成日记", "整理日记",
+            "出日记", "做成日记", "开始生成", "帮我生成", "直接生成", "可以生成了"
+        ]
+        if explicitPhrases.contains(where: { normalized.contains($0) }) {
+            return true
+        }
+
+        // e.g. "信息就这么多了" / "差不多了" combined with wrap-up cue
+        let wrapUpCues = ["就这么多", "就这些了", "差不多了", "说完了", "讲完了", "没别的事了", "没有别的了"]
+        if wrapUpCues.contains(where: { normalized.contains($0) }) &&
+            (normalized.contains("日记") || normalized.contains("生成") || normalized.contains("整理") || normalized.count <= 14) {
+            return true
+        }
+
+        return false
     }
 
     private func requestFollowUpReply(sessionID: UUID) {
@@ -680,13 +915,20 @@ final class AppState {
                     self.isAIThinking = false
                     self.isAddingMoreDetails = false
                     self.messages.append(aiMsg)
-                    self.aiQuestionCount += 1
+                    if !reply.shouldGenerateDiary {
+                        self.aiQuestionCount += 1
+                    }
                 }
-                TextToSpeechService.shared.autoSpeakIfEnabled(
-                    id: "msg_\(aiMsg.id.uuidString)",
-                    text: aiMsg.text
-                )
                 self.persistCurrentSession()
+
+                if reply.shouldGenerateDiary {
+                    self.generateDiaryFromCurrentConversation()
+                } else {
+                    TextToSpeechService.shared.autoSpeakIfEnabled(
+                        id: "msg_\(aiMsg.id.uuidString)",
+                        text: aiMsg.text
+                    )
+                }
             } catch {
                 guard self.currentSessionID == sessionID else { return }
                 let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
@@ -741,16 +983,16 @@ final class AppState {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
 
-                let docxFilename = LocalMemoirStore.makeUniqueDocxFilename(for: finalTitle, diaryID: diaryID)
-                let docxURL = LocalMemoirStore.docxURL(for: docxFilename)
+                let pdfFilename = LocalMemoirStore.makeUniquePDFFilename(for: finalTitle, diaryID: diaryID)
+                let pdfURL = LocalMemoirStore.pdfURL(for: pdfFilename)
 
-                try DocxGenerator.generateDocx(
+                try PDFDiaryGenerator.generatePDF(
                     title: finalTitle,
                     shootingTime: shootingTime,
                     location: location,
                     paragraphs: paragraphs,
                     images: photosSnapshot.map { $0.image },
-                    destinationURL: docxURL
+                    destinationURL: pdfURL
                 )
 
                 let entry = DiaryEntry(
@@ -761,7 +1003,7 @@ final class AppState {
                     location: location,
                     paragraphs: paragraphs,
                     photoFilenames: photosSnapshot.map { $0.filename }.filter { !$0.isEmpty },
-                    docxFilename: docxFilename,
+                    pdfFilename: pdfFilename,
                     createdAt: Date(),
                     updatedAt: Date(),
                     revisionHistory: []
@@ -850,23 +1092,25 @@ final class AppState {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
 
-            // Regenerate the .docx file cleanly so exported Word file matches the revised diary
-            let oldFilename = diaries[latestIndex].docxFilename
-            var targetFilename = oldFilename
+            // Regenerate the .pdf file cleanly so exported PDF matches the revised diary
+            let oldFilename = diaries[latestIndex].pdfFilename
+            var targetFilename = oldFilename.hasSuffix(".pdf")
+                ? oldFilename
+                : LocalMemoirStore.makeUniquePDFFilename(for: newTitle, diaryID: diaryID)
             if newTitle != diaries[latestIndex].title {
-                targetFilename = LocalMemoirStore.makeUniqueDocxFilename(for: newTitle, diaryID: diaryID)
+                targetFilename = LocalMemoirStore.makeUniquePDFFilename(for: newTitle, diaryID: diaryID)
             }
             let photos = diaries[latestIndex].photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
-            try DocxGenerator.generateDocx(
+            try PDFDiaryGenerator.generatePDF(
                 title: newTitle,
                 shootingTime: newTime,
                 location: newLoc,
                 paragraphs: newParagraphs.isEmpty ? diaries[latestIndex].paragraphs : newParagraphs,
                 images: photos,
-                destinationURL: LocalMemoirStore.docxURL(for: targetFilename)
+                destinationURL: LocalMemoirStore.pdfURL(for: targetFilename)
             )
             if targetFilename != oldFilename {
-                LocalMemoirStore.removeDocx(filename: oldFilename)
+                LocalMemoirStore.removeDocument(filename: oldFilename)
             }
 
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -878,7 +1122,7 @@ final class AppState {
                 if !newParagraphs.isEmpty {
                     diaries[latestIndex].paragraphs = newParagraphs
                 }
-                diaries[latestIndex].docxFilename = targetFilename
+                diaries[latestIndex].pdfFilename = targetFilename
                 diaries[latestIndex].updatedAt = Date()
                 diaries[latestIndex].revisionHistory.append(revMsg)
                 isRevisingDiary = false
@@ -923,28 +1167,28 @@ final class AppState {
         }
     }
 
-    /// Summarizes a historical chat session directly into a `.docx` file for forwarding/exporting.
-    func exportSessionAsDocx(sessionID: UUID) async throws -> URL {
+    /// Summarizes a historical chat session directly into a refined `.pdf` file for forwarding/exporting.
+    func exportSessionAsPDF(sessionID: UUID) async throws -> URL {
         guard let record = sessions.first(where: { $0.id == sessionID }) else {
             throw AIServiceError.invalidResponse
         }
 
-        // If this session already generated a diary whose .docx exists, ensure & return it,
+        // If this session already generated a diary whose .pdf exists, ensure & return it,
         // OR summarize freshly if there are newer messages since then.
         if let existingDiaryID = record.generatedDiaryID,
            let existingDiary = diaries.first(where: { $0.id == existingDiaryID }),
-           let existingURL = ensureDocxURL(for: existingDiary.id),
+           let existingURL = ensurePDFURL(for: existingDiary.id),
            existingDiary.updatedAt >= record.updatedAt {
             return existingURL
         }
 
         withAnimation(.easeInOut(duration: 0.2)) {
-            isExportingSessionDocx = true
-            exportStatusText = "正在总结聊天记录并生成 Word 文档..."
+            isExportingSessionPDF = true
+            exportStatusText = "正在总结聊天记录并生成精美 PDF..."
         }
         defer {
             withAnimation(.easeInOut(duration: 0.2)) {
-                isExportingSessionDocx = false
+                isExportingSessionPDF = false
             }
         }
 
@@ -966,10 +1210,10 @@ final class AppState {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        let filename = LocalMemoirStore.makeUniqueDocxFilename(for: finalTitle, diaryID: exportID)
-        let destinationURL = LocalMemoirStore.docxURL(for: filename)
+        let filename = LocalMemoirStore.makeUniquePDFFilename(for: finalTitle, diaryID: exportID)
+        let destinationURL = LocalMemoirStore.pdfURL(for: filename)
 
-        try DocxGenerator.generateDocx(
+        try PDFDiaryGenerator.generatePDF(
             title: finalTitle,
             shootingTime: shootingTime,
             location: location,
@@ -980,16 +1224,21 @@ final class AppState {
         return destinationURL
     }
 
-    /// Guarantees the `.docx` file for a diary exists on disk before forwarding/sharing.
-    func ensureDocxURL(for diaryID: UUID) -> URL? {
-        guard let entry = diaries.first(where: { $0.id == diaryID }) else { return nil }
-        let url = entry.docxURL
+    /// Guarantees the `.pdf` file for a diary exists on disk before forwarding/sharing.
+    func ensurePDFURL(for diaryID: UUID) -> URL? {
+        guard let idx = diaries.firstIndex(where: { $0.id == diaryID }) else { return nil }
+        if !diaries[idx].pdfFilename.hasSuffix(".pdf") {
+            diaries[idx].pdfFilename = LocalMemoirStore.makeUniquePDFFilename(for: diaries[idx].title, diaryID: diaryID)
+            LocalMemoirStore.saveDiaries(diaries)
+        }
+        let entry = diaries[idx]
+        let url = entry.pdfURL
         if FileManager.default.fileExists(atPath: url.path) {
             return url
         }
         let photos = entry.photoFilenames.compactMap { LocalMemoirStore.loadPhoto(filename: $0) }
         do {
-            return try DocxGenerator.generateDocx(
+            return try PDFDiaryGenerator.generatePDF(
                 title: entry.title,
                 shootingTime: entry.shootingTime,
                 location: entry.location,
@@ -1004,7 +1253,7 @@ final class AppState {
 
     func deleteDiary(id: UUID) {
         if let idx = diaries.firstIndex(where: { $0.id == id }) {
-            LocalMemoirStore.removeDocx(filename: diaries[idx].docxFilename)
+            LocalMemoirStore.removeDocument(filename: diaries[idx].pdfFilename)
             withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                 diaries.remove(at: idx)
                 if activeDiaryID == id {
@@ -1058,6 +1307,7 @@ final class AppState {
     }
 
     func openDiaryDirectly(id: UUID) {
+        guard !shouldSuppressMainChatTap else { return }
         UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
         withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
@@ -1138,17 +1388,26 @@ final class AppState {
         guard hasActiveConversation else { return }
 
         let resolvedTitle: String = {
+            // 1. Highest priority: diary/event summary with leading time stripped
             if let preferredTitle, !preferredTitle.isEmpty {
-                return preferredTitle
+                let shortSummary = DiaryEntry.stripLeadingTimePrefix(
+                    from: preferredTitle,
+                    shootingTime: sessionMemory.confirmedTime
+                )
+                return shortSummary.isEmpty ? preferredTitle : shortSummary
             }
-            if !sessionMemory.confirmedTime.isEmpty && !sessionMemory.confirmedLocation.isEmpty {
-                return "\(sessionMemory.confirmedTime) \(sessionMemory.confirmedLocation)"
+            // 2. Concise key fact summary from AI memory notes
+            if let firstFact = sessionMemory.keyFacts.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                let trimmedFact = firstFact.trimmingCharacters(in: .whitespacesAndNewlines)
+                return String(trimmedFact.prefix(16))
             }
-            if let firstUser = messages.first(where: { $0.role == .user }) {
-                return String(firstUser.text.prefix(16))
-            }
+            // 3. Location + memory summary (without date crowding the front)
             if !sessionMemory.confirmedLocation.isEmpty {
                 return "\(sessionMemory.confirmedLocation)回忆"
+            }
+            // 4. First user message excerpt
+            if let firstUser = messages.first(where: { $0.role == .user }) {
+                return String(firstUser.text.prefix(16))
             }
             return confirmedPhotos.count > 1 ? "分享了 \(confirmedPhotos.count) 张照片" : "照片回忆对话"
         }()
@@ -1177,8 +1436,16 @@ final class AppState {
     }
 
     private func syncHistoryItems() {
-        historyItems = sessions.map {
-            ChatHistoryItem(id: $0.id, title: $0.title, dateText: $0.dateText)
+        historyItems = sessions.map { record in
+            let cleanTitle = DiaryEntry.stripLeadingTimePrefix(
+                from: record.title,
+                shootingTime: record.memoryNotes.confirmedTime
+            )
+            return ChatHistoryItem(
+                id: record.id,
+                title: cleanTitle.isEmpty ? record.title : cleanTitle,
+                dateText: record.dateText
+            )
         }
     }
 }
