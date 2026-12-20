@@ -52,8 +52,8 @@ GoogleService-Info.plist
 
 # Companion skill & runtime user data (real photos, diaries, stories — never public)
 agent.md
-reports/
-images/
+/reports/
+/images/
 MemoirMedia/
 Diaries/
 resource/
