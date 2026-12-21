@@ -14,6 +14,14 @@ private struct FullScreenPhotoPreview {
     let syncConfirmationIndex: Bool
 }
 
+private struct FaceTaggingTarget: Identifiable {
+    let id: UUID
+    let photoID: UUID
+    let image: UIImage
+    let tags: [PhotoFaceTag]
+    let isPending: Bool
+}
+
 struct MainChatView: View {
     @Bindable var appState: AppState
     @Namespace private var photoFlowNamespace
@@ -34,6 +42,11 @@ struct MainChatView: View {
     @State private var isPhotoGalleryExpanded: Bool = false
     @State private var galleryCardsRevealed: Bool = false
     @State private var fullScreenPreview: FullScreenPhotoPreview? = nil
+
+    // Elderly-friendly Physical Old Photo Scanner, Home Album Discovery & Face Tagging
+    @State private var albumDiscovery = AlbumMemoryDiscoveryService()
+    @State private var showOldPhotoScanner: Bool = false
+    @State private var faceTaggingTarget: FaceTaggingTarget? = nil
 
     // Toast feedback & keyboard-aware adaptive layout state
     @State private var toastMessage: String? = nil
@@ -107,11 +120,33 @@ struct MainChatView: View {
                             .simultaneousGesture(keyboardDismissSwipeGesture)
                             .transition(.opacity)
                         } else {
-                            Spacer(minLength: 0)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .contentShape(Rectangle())
-                                .layoutPriority(1)
-                                .simultaneousGesture(keyboardDismissSwipeGesture)
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 0)
+
+                                // Calm Home Inspiration Card (Discovered Old Photo / Era Topics) when keyboard is closed
+                                if !isKeyboardVisible && !appState.isLoadingPhoto && appState.pendingPhotoItems.isEmpty {
+                                    HomeInspirationCardView(
+                                        discovery: albumDiscovery,
+                                        chattedAssetIDs: appState.globalMemory.chattedPhotoAssetIDs,
+                                        onSelectDiscoveredPhoto: { discovered in
+                                            loadDiscoveredAlbumPhoto(discovered)
+                                        },
+                                        onSelectTopic: { topic in
+                                            appState.startEraTopicConversation(
+                                                topicTitle: topic.title,
+                                                openingQuestion: topic.openingQuestion
+                                            )
+                                        }
+                                    )
+                                    .padding(.horizontal, 16)
+                                    .padding(.bottom, 14)
+                                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .layoutPriority(1)
+                            .simultaneousGesture(keyboardDismissSwipeGesture)
                         }
 
                         // Wide Action Slot Directly Above Bottom Input Bar
@@ -204,6 +239,46 @@ struct MainChatView: View {
                 .zIndex(45)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
+
+            if let target = faceTaggingTarget {
+                PhotoFaceTaggingOverlay(
+                    image: target.image,
+                    initialTags: target.tags,
+                    knownPeople: appState.globalMemory.sortedPeople,
+                    onSave: { updatedTags in
+                        if target.isPending {
+                            appState.updatePendingPhotoFaceTags(photoID: target.photoID, tags: updatedTags)
+                        } else {
+                            appState.updateConfirmedPhotoFaceTags(photoID: target.photoID, tags: updatedTags)
+                        }
+                        let namedCount = updatedTags.filter(\.isNamed).count
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                            faceTaggingTarget = nil
+                        }
+                        if namedCount > 0 {
+                            showToast("已记住这 \(namedCount) 位亲友，聊起来我都会认得他们哦")
+                        }
+                    },
+                    onDismiss: {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                            faceTaggingTarget = nil
+                        }
+                    }
+                )
+                .zIndex(50)
+                .transition(.opacity)
+            }
+        }
+        .fullScreenCover(isPresented: $showOldPhotoScanner) {
+            OldPhotoScannerView(
+                onPhotoConfirmed: { scannedImage, ocrDateClue in
+                    showOldPhotoScanner = false
+                    handleScannedPhysicalPhoto(image: scannedImage, ocrDateClue: ocrDateClue)
+                },
+                onDismiss: {
+                    showOldPhotoScanner = false
+                }
+            )
         }
         .onChange(of: selectedPhotoItems) { _, newItems in
             guard !newItems.isEmpty else { return }
@@ -214,10 +289,16 @@ struct MainChatView: View {
             showScrollToBottomButton = false
         }
         .onChange(of: isPhotoGalleryExpanded) { _, _ in
-            appState.isPhotoOverlayPresented = isPhotoGalleryExpanded || fullScreenPreview != nil
+            syncPhotoOverlayFlag()
         }
         .onChange(of: fullScreenPreview != nil) { _, _ in
-            appState.isPhotoOverlayPresented = isPhotoGalleryExpanded || fullScreenPreview != nil
+            syncPhotoOverlayFlag()
+        }
+        .onChange(of: faceTaggingTarget != nil) { _, _ in
+            syncPhotoOverlayFlag()
+        }
+        .onChange(of: showOldPhotoScanner) { _, _ in
+            syncPhotoOverlayFlag()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
@@ -253,7 +334,7 @@ struct MainChatView: View {
                 .lineSpacing(6)
                 .padding(.horizontal, 26)
         }
-        .offset(y: isGreetingCentered ? -44 : -(screenHeight * 0.68))
+        .offset(y: isGreetingCentered ? -(screenHeight * 0.14) : -(screenHeight * 0.68))
         .scaleEffect(isGreetingCentered ? 1.0 : 0.92)
         .opacity(isGreetingCentered ? 1.0 : 0.0)
         .animation(.spring(response: 0.62, dampingFraction: 0.84), value: isGreetingCentered)
@@ -442,6 +523,35 @@ struct MainChatView: View {
                                         Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 0.8)
                                     )
                             }
+                            if let taggablePhoto = appState.confirmedPhotos.last(where: { !$0.faceTags.isEmpty }) {
+                                let totalFaces = taggablePhoto.faceTags.count
+                                let namedFaces = taggablePhoto.faceTags.filter(\.isNamed).count
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    dismissKeyboard()
+                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                        faceTaggingTarget = FaceTaggingTarget(
+                                            id: UUID(),
+                                            photoID: taggablePhoto.id,
+                                            image: taggablePhoto.image,
+                                            tags: taggablePhoto.faceTags,
+                                            isPending: false
+                                        )
+                                    }
+                                } label: {
+                                    Label(
+                                        namedFaces > 0 ? "已认亲 \(namedFaces)/\(totalFaces)" : "点脸认亲(\(totalFaces)人)",
+                                        systemImage: "person.crop.rectangle.badge.plus"
+                                    )
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(AppTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(AppTheme.accentSoftFill)
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                     .frame(height: 32)
@@ -610,23 +720,35 @@ struct MainChatView: View {
         if message.role == .user {
             HStack {
                 Spacer(minLength: 52)
-                Text(message.text)
-                    .font(.system(size: fontSettings.scaled(19), weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineSpacing(5)
-                    .padding(.horizontal, 17)
-                    .padding(.vertical, 12)
-                    .background(AppTheme.accent)
-                    .clipShape(
-                        UnevenRoundedRectangle(
-                            topLeadingRadius: 20,
-                            bottomLeadingRadius: 20,
-                            bottomTrailingRadius: 6,
-                            topTrailingRadius: 20,
-                            style: .continuous
-                        )
+                VStack(alignment: .trailing, spacing: 5) {
+                    Text(message.text)
+                        .font(.system(size: fontSettings.scaled(19), weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineSpacing(5)
+
+                    if let clip = message.voiceClip, clip.fileExists {
+                        HStack(spacing: 4) {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("原声已留存 \(Int(max(1, clip.durationSeconds.rounded())))秒")
+                                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        }
+                        .foregroundStyle(Color.white.opacity(0.84))
+                    }
+                }
+                .padding(.horizontal, 17)
+                .padding(.vertical, 12)
+                .background(AppTheme.accent)
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 20,
+                        bottomLeadingRadius: 20,
+                        bottomTrailingRadius: 6,
+                        topTrailingRadius: 20,
+                        style: .continuous
                     )
-                    .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+                )
+                .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
             }
         } else {
             HStack {
@@ -795,38 +917,66 @@ struct MainChatView: View {
     @ViewBuilder
     private var wideActionBarSlot: some View {
         if !appState.hasActiveConversation && !isOrbInFlight {
-            PhotosPicker(
-                selection: $selectedPhotoItems,
-                maxSelectionCount: 9,
-                matching: .images,
-                photoLibrary: .shared()
-            ) {
-                HStack(spacing: 12) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
+            HStack(spacing: 10) {
+                PhotosPicker(
+                    selection: $selectedPhotoItems,
+                    maxSelectionCount: 9,
+                    matching: .images,
+                    photoLibrary: .shared()
+                ) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.white)
 
-                    Text("从相册选择照片开始聊天")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(.white)
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        Text("相册选照")
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 58)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(AppTheme.accentGradient)
+                    )
+                    .shadow(color: AppTheme.accent.opacity(0.24), radius: 10, x: 0, y: 4)
                 }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity)
-                .frame(height: 58)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(AppTheme.accent)
-                )
-                .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+                .buttonStyle(ScalePressButtonStyle())
+                .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    dismissKeyboard()
+                    showOldPhotoScanner = true
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "camera.viewfinder")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(AppTheme.accent)
+
+                        Text("拍纸质老照")
+                            .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 58)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(AppTheme.cardSurface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(AppTheme.accent.opacity(0.36), lineWidth: 1.2)
+                    )
+                    .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 3)
+                }
+                .buttonStyle(ScalePressButtonStyle())
+                .accessibilityLabel("用相机翻拍纸质老照片并自动裁边摆正")
             }
-            .buttonStyle(ScalePressButtonStyle())
-            .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
         } else if appState.shouldShowFinishChatButton {
             // 50/50 split bar — Left: "差不多就这么多信息" | Right: "补充更多信息"
             HStack(spacing: 10) {
@@ -927,19 +1077,23 @@ struct MainChatView: View {
             VoiceCapableInputBar(
                 text: $messageText,
                 placeholderFocused: appState.isAddingMoreDetails ? "说说您想补充的更多细节..." : "说点什么，聊聊这段回忆...",
-                placeholderIdle: appState.isAddingMoreDetails ? "点击打字或长按说话，补充更多细节" : "长按输入框可进行语音输入",
+                placeholderIdle: appState.isAddingMoreDetails ? "按住说话，或点右侧免按畅聊" : "按住说话，或点右侧畅聊",
                 isDisabled: appState.isGeneratingDiary,
+                showHandsFreeButton: true,
+                captureOriginalAudio: true,
                 coordinateSpaceName: "chatStage",
                 focusTrigger: inputFocusTrigger,
                 onSubmit: { submitted, _ in
-                    triggerOrbSendAnimation(text: submitted, screenSize: screenSize)
+                    triggerOrbSendAnimation(text: submitted, voiceClip: nil, screenSize: screenSize)
                 },
-                onVoiceTranscriptReady: { transcript in
+                onVoiceCaptureReady: { capture in
                     appState.presentVoiceReview(
-                        transcript: transcript,
-                        confirmButtonTitle: "确认发送"
-                    ) { confirmedText in
-                        triggerOrbSendAnimation(text: confirmedText, screenSize: screenSize)
+                        transcript: capture.transcript,
+                        confirmButtonTitle: "确认发送",
+                        capturedAudioURL: capture.tempAudioURL,
+                        capturedDuration: capture.duration
+                    ) { confirmedText, savedClip in
+                        triggerOrbSendAnimation(text: confirmedText, voiceClip: savedClip, screenSize: screenSize)
                     }
                 },
                 onFocusChanged: { focused in
@@ -989,7 +1143,7 @@ struct MainChatView: View {
 
     // MARK: - Input Condensation -> Orange Orb -> Right-Side Flight
 
-    private func triggerOrbSendAnimation(text: String, screenSize: CGSize) {
+    private func triggerOrbSendAnimation(text: String, voiceClip: ElderVoiceClip? = nil, screenSize: CGSize) {
         let startRect: CGRect = {
             if inputBoxFrame.width > 20 && inputBoxFrame.height > 20 {
                 return inputBoxFrame
@@ -1045,7 +1199,7 @@ struct MainChatView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.50) {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-            appState.commitUserMessage(text)
+            appState.commitUserMessage(text, voiceClip: voiceClip)
 
             withAnimation(.easeOut(duration: 0.16)) {
                 orbOpacity = 0.0
@@ -1280,6 +1434,41 @@ struct MainChatView: View {
                                 }
                             }
 
+                            // Optional "点脸认亲" button if Vision detected human faces on the currently previewed photo
+                            let currentPendingItem = items[safeIndex]
+                            if !currentPendingItem.faceTags.isEmpty {
+                                let totalFaces = currentPendingItem.faceTags.count
+                                let namedFaces = currentPendingItem.faceTags.filter(\.isNamed).count
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                        faceTaggingTarget = FaceTaggingTarget(
+                                            id: UUID(),
+                                            photoID: currentPendingItem.id,
+                                            image: currentPendingItem.image,
+                                            tags: currentPendingItem.faceTags,
+                                            isPending: true
+                                        )
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "person.crop.rectangle.badge.plus")
+                                            .font(.system(size: 16, weight: .semibold))
+                                        Text(namedFaces > 0
+                                             ? "已认出 \(namedFaces)/\(totalFaces) 位亲友 · 点此继续标注"
+                                             : "检测到 \(totalFaces) 位人物 · 点脸认亲（可选）")
+                                            .font(.system(size: 15.5, weight: .semibold, design: .rounded))
+                                    }
+                                    .foregroundStyle(AppTheme.accent)
+                                    .padding(.horizontal, 14)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(AppTheme.accentSoftFill)
+                                    .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                            }
+
                             HStack(spacing: 12) {
                                 Button {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -1495,6 +1684,56 @@ struct MainChatView: View {
         }
     }
 
+    private func syncPhotoOverlayFlag() {
+        appState.isPhotoOverlayPresented = isPhotoGalleryExpanded
+            || fullScreenPreview != nil
+            || faceTaggingTarget != nil
+            || showOldPhotoScanner
+    }
+
+    private func handleScannedPhysicalPhoto(image: UIImage, ocrDateClue: String?) {
+        dismissKeyboard()
+        confirmationPageIndex = 0
+        withAnimation(.easeInOut(duration: 0.20)) {
+            appState.isLoadingPhoto = true
+        }
+        Task {
+            let faces = await FaceTaggingService.detectFaces(in: image)
+            var meta = PhotoMetadata()
+            if let ocrDateClue, !ocrDateClue.isEmpty {
+                meta.ocrDateClue = ocrDateClue
+            }
+            let item = PendingPhotoItem(image: image, metadata: meta, faceTags: faces)
+            await MainActor.run {
+                withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+                    appState.isLoadingPhoto = false
+                    appState.pendingPhotoItems = [item]
+                }
+            }
+        }
+    }
+
+    private func loadDiscoveredAlbumPhoto(_ discovered: DiscoveredAlbumPhoto) {
+        dismissKeyboard()
+        confirmationPageIndex = 0
+        withAnimation(.easeInOut(duration: 0.20)) {
+            appState.isLoadingPhoto = true
+        }
+        Task {
+            let pending = await albumDiscovery.loadFullPendingItem(for: discovered)
+            await MainActor.run {
+                withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+                    appState.isLoadingPhoto = false
+                    if let pending {
+                        appState.pendingPhotoItems = [pending]
+                    } else {
+                        showToast("读取这张老照片稍微慢了一点，请再点一次哦")
+                    }
+                }
+            }
+        }
+    }
+
     private func loadSelectedPhotos(from items: [PhotosPickerItem]) {
         dismissKeyboard()
         confirmationPageIndex = 0
@@ -1509,11 +1748,16 @@ struct MainChatView: View {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let uiImage = UIImage(data: data) {
-                    let meta = await PhotoMetadataExtractor.extract(
+                    var meta = await PhotoMetadataExtractor.extract(
                         from: data,
                         assetIdentifier: item.itemIdentifier
                     )
-                    loadedItems.append(PendingPhotoItem(image: uiImage, metadata: meta))
+                    // If photo has no EXIF date, check on-device Vision OCR for vintage date stamps
+                    if (meta.captureDateText ?? "").isEmpty {
+                        meta.ocrDateClue = OldPhotoEnhancerService.extractVintageDateClue(from: uiImage)
+                    }
+                    let faces = await FaceTaggingService.detectFaces(in: uiImage)
+                    loadedItems.append(PendingPhotoItem(image: uiImage, metadata: meta, faceTags: faces))
                 }
             }
 

@@ -13,6 +13,18 @@ enum LocalMemoirStore {
         return dir
     }
 
+    static var voicesDir: URL {
+        let dir = mediaDir.appendingPathComponent("Voices", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static var videosDir: URL {
+        let dir = documentsDir.appendingPathComponent("MemoirVideos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     static var diariesDir: URL {
         let dir = documentsDir.appendingPathComponent("Diaries", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -25,6 +37,10 @@ enum LocalMemoirStore {
 
     private static var diariesFileURL: URL {
         documentsDir.appendingPathComponent("pcm_diaries_v1.json")
+    }
+
+    private static var globalMemoryFileURL: URL {
+        documentsDir.appendingPathComponent("pcm_global_memory_v1.json")
     }
 
     // MARK: - Photos
@@ -42,6 +58,62 @@ enum LocalMemoirStore {
         let url = mediaDir.appendingPathComponent(filename)
         guard let data = try? Data(contentsOf: url) else { return nil }
         return UIImage(data: data)
+    }
+
+    // MARK: - Original Elder Voice Clips (.m4a)
+
+    static func voiceURL(for filename: String) -> URL {
+        voicesDir.appendingPathComponent(filename)
+    }
+
+    /// Moves or copies a temporary recorded `.m4a` voice clip into permanent local storage.
+    static func persistVoiceClip(from tempURL: URL, id: UUID = UUID()) -> String? {
+        guard FileManager.default.fileExists(atPath: tempURL.path) else { return nil }
+        let ext = tempURL.pathExtension.isEmpty ? "m4a" : tempURL.pathExtension
+        let filename = "voice_\(id.uuidString).\(ext)"
+        let destination = voiceURL(for: filename)
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: tempURL, to: destination)
+            try? FileManager.default.removeItem(at: tempURL)
+            return filename
+        } catch {
+            return nil
+        }
+    }
+
+    static func removeVoiceClip(filename: String) {
+        guard !filename.isEmpty else { return }
+        let url = voiceURL(for: filename)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: - Exported Video Postcards (.mp4)
+
+    static func makeVideoURL(for title: String, diaryID: UUID) -> URL {
+        let base = PDFDiaryGenerator.sanitizedFilename(from: title)
+        let shortTag = String(diaryID.uuidString.prefix(4))
+        return videosDir.appendingPathComponent("\(base)_\(shortTag).mp4")
+    }
+
+    // MARK: - Global Memory Book JSON
+
+    static func loadGlobalMemory() -> GlobalMemoryBook {
+        guard let data = try? Data(contentsOf: globalMemoryFileURL) else { return GlobalMemoryBook() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode(GlobalMemoryBook.self, from: data)) ?? GlobalMemoryBook()
+    }
+
+    static func saveGlobalMemory(_ book: GlobalMemoryBook) {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted]
+        if let data = try? encoder.encode(book) {
+            try? data.write(to: globalMemoryFileURL, options: .atomic)
+        }
     }
 
     // MARK: - Diary PDF Documents

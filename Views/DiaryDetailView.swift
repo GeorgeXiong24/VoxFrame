@@ -15,6 +15,12 @@ struct DiaryDetailView: View {
     @State private var toastMessage: String? = nil
     @State private var zoomedPhotoPreview: DiaryPhotoPreview? = nil
 
+    // On-device WeChat Video Postcard (.mp4) export state
+    @State private var isExportingVideo: Bool = false
+    @State private var videoExportProgress: Double = 0.0
+    @State private var videoExportStatus: String = "正在制作微信有声回忆短视频..."
+    @State private var sharedVideoItem: ShareableFileItem? = nil
+
     private var tts: TextToSpeechService { TextToSpeechService.shared }
     private var fontSettings: AppFontSettings { AppFontSettings.shared }
 
@@ -68,25 +74,49 @@ struct DiaryDetailView: View {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 tts.toggleSpeak(id: speakKey, text: entry.fullReadableText)
                             } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: 4) {
                                     if isLoadingVoice {
                                         ProgressView()
                                             .scaleEffect(0.75)
                                             .tint(AppTheme.accent)
                                     } else {
                                         Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
-                                            .font(.system(size: 15, weight: .semibold))
+                                            .font(.system(size: 14.5, weight: .semibold))
                                     }
-                                    Text(isLoadingVoice ? "准备中" : (isSpeaking ? "停止" : "听日记"))
-                                        .font(.system(size: 15.5, weight: .semibold))
+                                    Text(isLoadingVoice ? "准备" : (isSpeaking ? "停止" : "听日记"))
+                                        .font(.system(size: 14.5, weight: .semibold))
                                 }
                                 .foregroundStyle(isSpeaking ? .white : AppTheme.accent)
-                                .padding(.horizontal, 13)
+                                .padding(.horizontal, 11)
                                 .frame(height: 44)
                                 .background(isSpeaking ? AppTheme.accent : AppTheme.accentSoftFill)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(ScalePressButtonStyle())
+
+                            // On-device WeChat Video Postcard (.mp4) export button
+                            Button {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                tts.stop()
+                                dismissKeyboard()
+                                exportWeChatVideo(entry: entry, photos: photos)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "film")
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text("发视频")
+                                        .font(.system(size: 14.5, weight: .bold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 44)
+                                .background(AppTheme.accentGradient)
+                                .clipShape(Capsule())
+                                .shadow(color: AppTheme.accent.opacity(0.24), radius: 6, y: 2)
+                            }
+                            .buttonStyle(ScalePressButtonStyle())
+                            .disabled(isExportingVideo)
+                            .accessibilityLabel("合成微信有声回忆短视频并分享给家人")
 
                             // Share / Export PDF button
                             if let pdfURL = appState.ensurePDFURL(for: entry.id) {
@@ -95,14 +125,14 @@ struct DiaryDetailView: View {
                                     subject: Text(entry.title),
                                     message: Text("分享一篇回忆日记 PDF：《\(entry.title)》")
                                 ) {
-                                    HStack(spacing: 5) {
+                                    HStack(spacing: 4) {
                                         Image(systemName: "doc.richtext")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text("PDF")
                                             .font(.system(size: 14.5, weight: .semibold))
-                                        Text("导出PDF")
-                                            .font(.system(size: 15, weight: .semibold))
                                     }
                                     .foregroundStyle(AppTheme.primaryText)
-                                    .padding(.horizontal, 13)
+                                    .padding(.horizontal, 11)
                                     .frame(height: 44)
                                     .background(AppTheme.cardSurface)
                                     .clipShape(Capsule())
@@ -191,6 +221,42 @@ struct DiaryDetailView: View {
                 .zIndex(40)
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
+
+            // On-device Video Postcard Export Progress Overlay
+            if isExportingVideo {
+                ZStack {
+                    Color.black.opacity(0.42)
+                        .ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        ProgressView(value: videoExportProgress)
+                            .tint(AppTheme.accent)
+                            .frame(width: 210)
+                        Text(videoExportStatus)
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                            .multilineTextAlignment(.center)
+                        Text("正在手机本地为您合成微信有声短视频，片刻即好")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.vertical, 24)
+                    .background(AppTheme.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+                    .padding(.horizontal, 34)
+                }
+                .transition(.opacity)
+                .zIndex(50)
+            }
+        }
+        .sheet(item: $sharedVideoItem) { item in
+            ShareSheetView(items: [item.url])
         }
         .onChange(of: zoomedPhotoPreview != nil) { _, isOpen in
             onPhotoPreviewChanged?(isOpen)
@@ -310,9 +376,33 @@ struct DiaryDetailView: View {
                         }
                     }
 
+                    if !entry.peopleTags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "person.2.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(AppTheme.accent.opacity(0.85))
+                                ForEach(entry.peopleTags, id: \.self) { person in
+                                    Text(person)
+                                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                                        .foregroundStyle(AppTheme.primaryText)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(AppTheme.surfaceMuted)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                        }
+                    }
+
                     // Ornamental diamond hairline divider
                     ornamentalDivider
                         .padding(.top, 4)
+                }
+
+                // 2.5 Preserved Authentic Elder Voice Phonograph Bar (when voice clips exist)
+                if !entry.availableVoiceClips.isEmpty {
+                    OriginalVoicePlayerBar(clips: entry.availableVoiceClips)
                 }
 
                 // 3. Interleaved Photos & Narrative Paragraphs
@@ -646,8 +736,10 @@ struct DiaryDetailView: View {
             VoiceCapableInputBar(
                 text: $editInstruction,
                 placeholderFocused: "例如：把时间改成前年秋天、多写一点细节...",
-                placeholderIdle: "长按说话或点击打字修改日记",
+                placeholderIdle: "按住说话，或点右侧免按畅聊修改",
                 isDisabled: appState.isRevisingDiary,
+                showHandsFreeButton: true,
+                captureOriginalAudio: false,
                 onSubmit: { instruction, _ in
                     Task {
                         await appState.reviseDiary(diaryID: entry.id, instruction: instruction)
@@ -658,7 +750,7 @@ struct DiaryDetailView: View {
                         transcript: transcript,
                         confirmButtonTitle: "确认修改",
                         customContext: "当前正在修改日记《\(entry.title)》，拍摄时间：\(entry.shootingTime)，地点：\(entry.location)。"
-                    ) { confirmedInstruction in
+                    ) { confirmedInstruction, _ in
                         Task {
                             await appState.reviseDiary(diaryID: entry.id, instruction: confirmedInstruction)
                         }
@@ -681,6 +773,46 @@ struct DiaryDetailView: View {
                         .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
                 )
         )
+    }
+
+    private func exportWeChatVideo(entry: DiaryEntry, photos: [UIImage]) {
+        guard !isExportingVideo else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isExportingVideo = true
+            videoExportProgress = 0.05
+            videoExportStatus = "正在准备声音与大字字幕..."
+        }
+        let author = appState.userProfile.displayName
+
+        Task {
+            do {
+                let videoURL = try await MemoirVideoGenerator.generateVideoPostcard(
+                    entry: entry,
+                    photos: photos,
+                    authorName: author
+                ) { progress, status in
+                    Task { @MainActor in
+                        self.videoExportProgress = progress
+                        self.videoExportStatus = status
+                    }
+                }
+                await MainActor.run {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isExportingVideo = false
+                    }
+                    sharedVideoItem = ShareableFileItem(url: videoURL)
+                }
+            } catch {
+                await MainActor.run {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        isExportingVideo = false
+                    }
+                    let msg = (error as? LocalizedError)?.errorDescription ?? "合成视频稍微卡了一下，请再点一次试试哦"
+                    showToast(msg)
+                }
+            }
+        }
     }
 
     private func dismissKeyboard() {

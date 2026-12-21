@@ -9,24 +9,30 @@ struct DiaryView: View {
     @State private var isClosingOverview: Bool = false
     @State private var isDetailPhotoPreviewOpen: Bool = false
     @State private var sortOption: DiarySortOption = .createdNewest
+    @State private var selectedPersonFilter: String? = nil
+    @State private var showMemoirBookSheet: Bool = false
     @State private var pendingDeleteDiary: DiaryEntry? = nil
     @State private var sharedFileItem: ShareableFileItem? = nil
 
     private var sortedDiaries: [DiaryEntry] {
+        let filtered: [DiaryEntry] = {
+            guard let person = selectedPersonFilter else { return appState.diaries }
+            return appState.diaries.filter { $0.peopleTags.contains(person) }
+        }()
         switch sortOption {
         case .createdNewest:
-            return appState.diaries.sorted { $0.createdAt > $1.createdAt }
+            return filtered.sorted { $0.createdAt > $1.createdAt }
         case .createdOldest:
-            return appState.diaries.sorted { $0.createdAt < $1.createdAt }
+            return filtered.sorted { $0.createdAt < $1.createdAt }
         case .memoryNewest:
-            return appState.diaries.sorted {
+            return filtered.sorted {
                 if $0.resolvedMemoryDate == $1.resolvedMemoryDate {
                     return $0.createdAt > $1.createdAt
                 }
                 return $0.resolvedMemoryDate > $1.resolvedMemoryDate
             }
         case .memoryOldest:
-            return appState.diaries.sorted {
+            return filtered.sorted {
                 if $0.resolvedMemoryDate == $1.resolvedMemoryDate {
                     return $0.createdAt < $1.createdAt
                 }
@@ -44,6 +50,7 @@ struct DiaryView: View {
                     appState: appState,
                     diaries: sortedDiaries,
                     sortOption: $sortOption,
+                    selectedPersonFilter: $selectedPersonFilter,
                     isClosingOverview: $isClosingOverview,
                     onSelectDiary: { entryID in
                         guard !isClosingOverview else { return }
@@ -56,6 +63,9 @@ struct DiaryView: View {
                         if let url = appState.ensurePDFURL(for: entry.id) {
                             sharedFileItem = ShareableFileItem(url: url)
                         }
+                    },
+                    onOpenMemoirBookExport: {
+                        showMemoirBookSheet = true
                     },
                     onRequestDelete: { entry in
                         pendingDeleteDiary = entry
@@ -102,6 +112,11 @@ struct DiaryView: View {
         }
         .sheet(item: $sharedFileItem) { item in
             ShareSheetView(items: [item.url])
+        }
+        .sheet(isPresented: $showMemoirBookSheet) {
+            MemoirBookExportSheetView(appState: appState)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .alert("删除日记", isPresented: Binding(
             get: { pendingDeleteDiary != nil },
@@ -152,9 +167,11 @@ private struct DiaryOverviewLayer: View {
     @Bindable var appState: AppState
     let diaries: [DiaryEntry]
     @Binding var sortOption: DiarySortOption
+    @Binding var selectedPersonFilter: String?
     @Binding var isClosingOverview: Bool
     let onSelectDiary: (UUID) -> Void
     let onShareDiary: (DiaryEntry) -> Void
+    let onOpenMemoirBookExport: () -> Void
     let onRequestDelete: (DiaryEntry) -> Void
     let onCloseOverview: () -> Void
 
@@ -234,9 +251,24 @@ private struct DiaryOverviewLayer: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
 
-                if diaries.isEmpty {
+                // Horizontal "按亲友筛选" Pill Bar (appears whenever diaries carry tagged/remembered relatives)
+                if !appState.allDiaryPeopleTags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            personFilterPill(title: "全部", person: nil)
+                            ForEach(appState.allDiaryPeopleTags, id: \.self) { person in
+                                personFilterPill(title: person, person: person)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                    }
+                    .padding(.bottom, 8)
+                }
+
+                if appState.diaries.isEmpty {
                     Spacer()
 
                     VStack(spacing: 18) {
@@ -266,8 +298,57 @@ private struct DiaryOverviewLayer: View {
                     // Use VStack so contextMenu lift/dismiss is completely smooth without LazyVStack glitches
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 12) {
-                            ForEach(diaries) { entry in
-                                compactDiaryCard(entry)
+                            // Keepsake Book Compiler Banner ("编撰整本《岁月传家册》")
+                            Button {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                onOpenMemoirBookExport()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(AppTheme.accentGradient)
+                                            .frame(width: 44, height: 44)
+                                        Image(systemName: "books.vertical.fill")
+                                            .font(.system(size: 19, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("编撰整本《岁月传家纪念册》")
+                                            .font(.system(size: fontSettings.scaled(16.5), weight: .bold, design: .rounded))
+                                            .foregroundStyle(AppTheme.primaryText)
+                                        Text("按年代分章排封面目录，一键导出可打印装订 PDF")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(AppTheme.secondaryText)
+                                            .lineLimit(1)
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(AppTheme.accent)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(Color(red: 0.996, green: 0.968, blue: 0.938))
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .strokeBorder(AppTheme.accent.opacity(0.28), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(ScalePressButtonStyle())
+
+                            if diaries.isEmpty {
+                                Text("暂时没有找到关于「\(selectedPersonFilter ?? "")」的日记")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(AppTheme.secondaryText)
+                                    .padding(.vertical, 40)
+                            } else {
+                                ForEach(diaries) { entry in
+                                    compactDiaryCard(entry)
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -277,6 +358,34 @@ private struct DiaryOverviewLayer: View {
                 }
             }
         }
+    }
+
+    private func personFilterPill(title: String, person: String?) -> some View {
+        let isSelected = selectedPersonFilter == person
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                selectedPersonFilter = person
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if person != nil {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 14.5, weight: isSelected ? .bold : .medium, design: .rounded))
+            }
+            .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .background(isSelected ? AppTheme.accent : AppTheme.cardSurface)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().strokeBorder(isSelected ? Color.clear : AppTheme.cardBorder, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func sortMenuButton(_ option: DiarySortOption) -> some View {
@@ -318,10 +427,27 @@ private struct DiaryOverviewLayer: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(entry.displayShortTitle)
-                    .font(.system(size: fontSettings.scaled(19), weight: .bold, design: .rounded))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(entry.displayShortTitle)
+                        .font(.system(size: fontSettings.scaled(19), weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .lineLimit(1)
+
+                    if !entry.availableVoiceClips.isEmpty {
+                        HStack(spacing: 2) {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("原声")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        .foregroundStyle(AppTheme.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(AppTheme.accentSoftFill)
+                        .clipShape(Capsule())
+                        .fixedSize()
+                    }
+                }
 
                 // Concise memory time + condensed location row (time prioritized so it is never cut off)
                 HStack(spacing: 6) {

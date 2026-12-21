@@ -144,6 +144,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
     /// If non-nil, renders a direct button beneath this AI message to jump straight into that Diary page.
     var linkedDiaryID: UUID?
     var isError: Bool
+    /// Optional real recorded elder voice clip preserved when this message was spoken.
+    var voiceClip: ElderVoiceClip?
 
     init(
         id: UUID = UUID(),
@@ -151,7 +153,8 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         text: String,
         timestamp: Date = Date(),
         linkedDiaryID: UUID? = nil,
-        isError: Bool = false
+        isError: Bool = false,
+        voiceClip: ElderVoiceClip? = nil
     ) {
         self.id = id
         self.role = role
@@ -159,6 +162,7 @@ struct ChatMessage: Identifiable, Codable, Equatable {
         self.timestamp = timestamp
         self.linkedDiaryID = linkedDiaryID
         self.isError = isError
+        self.voiceClip = voiceClip
     }
 }
 
@@ -232,11 +236,18 @@ struct PendingPhotoItem: Identifiable {
     let id: UUID
     let image: UIImage
     let metadata: PhotoMetadata
+    var faceTags: [PhotoFaceTag]
 
-    init(id: UUID = UUID(), image: UIImage, metadata: PhotoMetadata = PhotoMetadata()) {
+    init(
+        id: UUID = UUID(),
+        image: UIImage,
+        metadata: PhotoMetadata = PhotoMetadata(),
+        faceTags: [PhotoFaceTag] = []
+    ) {
         self.id = id
         self.image = image
         self.metadata = metadata
+        self.faceTags = faceTags
     }
 }
 
@@ -245,17 +256,20 @@ struct PhotoCardItem: Identifiable {
     let image: UIImage
     let filename: String
     let metadata: PhotoMetadata
+    var faceTags: [PhotoFaceTag]
 
     init(
         id: UUID = UUID(),
         image: UIImage,
         filename: String = "",
-        metadata: PhotoMetadata = PhotoMetadata()
+        metadata: PhotoMetadata = PhotoMetadata(),
+        faceTags: [PhotoFaceTag] = []
     ) {
         self.id = id
         self.image = image
         self.filename = filename
         self.metadata = metadata
+        self.faceTags = faceTags
     }
 }
 
@@ -268,10 +282,57 @@ struct ChatSessionRecord: Identifiable, Codable {
     var updatedAt: Date
     var photoFilenames: [String]
     var photoMetadataList: [PhotoMetadata]
+    var photoFaceTagsByFilename: [String: [PhotoFaceTag]]
     var messages: [ChatMessage]
     var memoryNotes: SessionMemoryNotes
     var aiQuestionCount: Int
     var generatedDiaryID: UUID?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, dateText, updatedAt, photoFilenames, photoMetadataList
+        case photoFaceTagsByFilename, messages, memoryNotes, aiQuestionCount, generatedDiaryID
+    }
+
+    init(
+        id: UUID,
+        title: String,
+        dateText: String,
+        updatedAt: Date,
+        photoFilenames: [String],
+        photoMetadataList: [PhotoMetadata],
+        photoFaceTagsByFilename: [String: [PhotoFaceTag]] = [:],
+        messages: [ChatMessage],
+        memoryNotes: SessionMemoryNotes,
+        aiQuestionCount: Int,
+        generatedDiaryID: UUID?
+    ) {
+        self.id = id
+        self.title = title
+        self.dateText = dateText
+        self.updatedAt = updatedAt
+        self.photoFilenames = photoFilenames
+        self.photoMetadataList = photoMetadataList
+        self.photoFaceTagsByFilename = photoFaceTagsByFilename
+        self.messages = messages
+        self.memoryNotes = memoryNotes
+        self.aiQuestionCount = aiQuestionCount
+        self.generatedDiaryID = generatedDiaryID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        dateText = try c.decode(String.self, forKey: .dateText)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        photoFilenames = try c.decode([String].self, forKey: .photoFilenames)
+        photoMetadataList = try c.decode([PhotoMetadata].self, forKey: .photoMetadataList)
+        photoFaceTagsByFilename = try c.decodeIfPresent([String: [PhotoFaceTag]].self, forKey: .photoFaceTagsByFilename) ?? [:]
+        messages = try c.decode([ChatMessage].self, forKey: .messages)
+        memoryNotes = try c.decode(SessionMemoryNotes.self, forKey: .memoryNotes)
+        aiQuestionCount = try c.decode(Int.self, forKey: .aiQuestionCount)
+        generatedDiaryID = try c.decodeIfPresent(UUID.self, forKey: .generatedDiaryID)
+    }
 }
 
 // MARK: - Diary Models
@@ -318,15 +379,26 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
     let createdAt: Date
     var updatedAt: Date
     var revisionHistory: [DiaryRevisionMessage]
+    /// Preserved original voice storytelling clips recorded during the conversation.
+    var voiceClips: [ElderVoiceClip]
+    /// People mentioned in this diary or tagged on its photos (for person filtering & keepsake captions).
+    var peopleTags: [String]
+    /// Per-photo face tags keyed by photo filename.
+    var photoFaceTagsByFilename: [String: [PhotoFaceTag]]
 
     var pdfURL: URL {
         LocalMemoirStore.pdfURL(for: pdfFilename)
+    }
+
+    var availableVoiceClips: [ElderVoiceClip] {
+        voiceClips.filter(\.fileExists)
     }
 
     enum CodingKeys: String, CodingKey {
         case id, sourceSessionID, title, shootingTime, location, paragraphs, photoFilenames
         case pdfFilename, docxFilename
         case createdAt, updatedAt, revisionHistory
+        case voiceClips, peopleTags, photoFaceTagsByFilename
     }
 
     init(
@@ -340,7 +412,10 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         pdfFilename: String,
         createdAt: Date,
         updatedAt: Date,
-        revisionHistory: [DiaryRevisionMessage]
+        revisionHistory: [DiaryRevisionMessage],
+        voiceClips: [ElderVoiceClip] = [],
+        peopleTags: [String] = [],
+        photoFaceTagsByFilename: [String: [PhotoFaceTag]] = [:]
     ) {
         self.id = id
         self.sourceSessionID = sourceSessionID
@@ -353,6 +428,9 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.revisionHistory = revisionHistory
+        self.voiceClips = voiceClips
+        self.peopleTags = peopleTags
+        self.photoFaceTagsByFilename = photoFaceTagsByFilename
     }
 
     init(from decoder: Decoder) throws {
@@ -374,6 +452,9 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
         revisionHistory = try c.decodeIfPresent([DiaryRevisionMessage].self, forKey: .revisionHistory) ?? []
+        voiceClips = try c.decodeIfPresent([ElderVoiceClip].self, forKey: .voiceClips) ?? []
+        peopleTags = try c.decodeIfPresent([String].self, forKey: .peopleTags) ?? []
+        photoFaceTagsByFilename = try c.decodeIfPresent([String: [PhotoFaceTag]].self, forKey: .photoFaceTagsByFilename) ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
@@ -389,6 +470,9 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(updatedAt, forKey: .updatedAt)
         try c.encode(revisionHistory, forKey: .revisionHistory)
+        try c.encode(voiceClips, forKey: .voiceClips)
+        try c.encode(peopleTags, forKey: .peopleTags)
+        try c.encode(photoFaceTagsByFilename, forKey: .photoFaceTagsByFilename)
     }
 
     /// Clean overview title with redundant leading date/time stripped (since time is shown below).
@@ -611,8 +695,12 @@ struct VoiceReviewSession: Identifiable {
     let initialText: String
     let recentContext: String
     let knownMemory: SessionMemoryNotes
+    let globalFamilySummary: String
     let confirmButtonTitle: String
-    let onConfirm: (String) -> Void
+    /// Temporary `.m4a` voice clip recorded during the main storytelling turn (moved to permanent storage on confirm).
+    let capturedAudioURL: URL?
+    let capturedDuration: Double
+    let onConfirm: (_ confirmedText: String, _ voiceClip: ElderVoiceClip?) -> Void
 }
 
 // MARK: - App State
@@ -685,12 +773,33 @@ final class AppState {
     // Persisted Stores
     var sessions: [ChatSessionRecord] = []
     var diaries: [DiaryEntry] = []
+    var globalMemory: GlobalMemoryBook = GlobalMemoryBook()
 
     // Retry callback for transient network failures
     var lastFailedAction: (() -> Void)? = nil
 
     var hasActiveConversation: Bool {
         hasConfirmedPhoto || !messages.isEmpty
+    }
+
+    /// All distinct people names appearing across saved diaries (sorted by frequency) for DiaryView filtering.
+    var allDiaryPeopleTags: [String] {
+        var counts: [String: Int] = [:]
+        for diary in diaries {
+            for person in diary.peopleTags {
+                let cleaned = GlobalMemoryBook.normalizePersonName(person)
+                guard !cleaned.isEmpty else { continue }
+                counts[cleaned, default: 0] += 1
+            }
+        }
+        return counts.sorted { lhs, rhs in
+            if lhs.value == rhs.value { return lhs.key < rhs.key }
+            return lhs.value > rhs.value
+        }.map(\.key)
+    }
+
+    var currentFaceTagsSummary: String {
+        GlobalMemoryBook.formatFaceTagsSummary(photoTagsList: confirmedPhotos.map(\.faceTags))
     }
 
     /// Requirement 4e + Update 2: Show 50/50 bar ("差不多就这么多信息" | "补充更多信息") when AI inquiry count > 5.
@@ -710,6 +819,7 @@ final class AppState {
         self.userProfile = saved.profile
         self.sessions = LocalMemoirStore.loadSessions()
         self.diaries = LocalMemoirStore.loadDiaries()
+        self.globalMemory = LocalMemoirStore.loadGlobalMemory()
         self.syncHistoryItems()
     }
 
@@ -747,7 +857,8 @@ final class AppState {
                 id: pending.id,
                 image: pending.image,
                 filename: filename,
-                metadata: pending.metadata
+                metadata: pending.metadata,
+                faceTags: pending.faceTags
             )
         }
 
@@ -758,11 +869,79 @@ final class AppState {
 
         let newMetadata = savedItems.map { $0.metadata }
         sessionMemory.seedFromEXIFIfEmpty(newMetadata)
+        // Seed OCR date clue if EXIF date is absent (e.g. scanned physical vintage photo)
+        if sessionMemory.confirmedTime.isEmpty,
+           let ocrClue = newMetadata.compactMap(\.ocrDateClue).first(where: { !$0.isEmpty }) {
+            sessionMemory.confirmedTime = ocrClue
+        }
+
+        // Sync tagged people and chatted PHAsset IDs into GlobalMemoryBook
+        let taggedPeople = savedItems.flatMap { $0.faceTags.filter(\.isNamed).map(\.personName) }
+        for person in taggedPeople where !sessionMemory.people.contains(person) {
+            sessionMemory.people.append(person)
+        }
+        globalMemory.recordPeople(taggedPeople)
+        globalMemory.markAssetIDsAsChatted(newMetadata.compactMap(\.assetIdentifier))
+        LocalMemoirStore.saveGlobalMemory(globalMemory)
+
         persistCurrentSession()
 
         let imagesToInspect = savedItems.map { $0.image }
         let targetSessionID = currentSessionID
         requestInitialPhotoAnalysis(images: imagesToInspect, metadata: newMetadata, sessionID: targetSessionID)
+    }
+
+    func updatePendingPhotoFaceTags(photoID: UUID, tags: [PhotoFaceTag]) {
+        guard let idx = pendingPhotoItems.firstIndex(where: { $0.id == photoID }) else { return }
+        pendingPhotoItems[idx].faceTags = tags
+        let names = tags.filter(\.isNamed).map(\.personName)
+        if !names.isEmpty {
+            globalMemory.recordPeople(names)
+            LocalMemoirStore.saveGlobalMemory(globalMemory)
+        }
+    }
+
+    func updateConfirmedPhotoFaceTags(photoID: UUID, tags: [PhotoFaceTag]) {
+        guard let idx = confirmedPhotos.firstIndex(where: { $0.id == photoID }) else { return }
+        confirmedPhotos[idx].faceTags = tags
+        let names = tags.filter(\.isNamed).map(\.personName)
+        for name in names where !sessionMemory.people.contains(name) {
+            sessionMemory.people.append(name)
+        }
+        if !names.isEmpty {
+            globalMemory.recordPeople(names)
+            LocalMemoirStore.saveGlobalMemory(globalMemory)
+        }
+        persistCurrentSession()
+    }
+
+    /// Starts a warm photo-free reminiscence chat directly from a Home "年代话匣子" prompt card.
+    func startEraTopicConversation(topicTitle: String, openingQuestion: String) {
+        UIApplication.dismissKeyboard()
+        TextToSpeechService.shared.stop()
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+            currentSessionID = UUID()
+            selectedHistoryID = nil
+            confirmedPhotos = []
+            pendingPhotoItems = []
+            isLoadingPhoto = false
+            sessionMemory = SessionMemoryNotes(keyFacts: ["话题：\(topicTitle)"])
+            aiQuestionCount = 1
+            currentSessionDiaryID = nil
+            isAddingMoreDetails = false
+            isAIThinking = false
+            isGeneratingDiary = false
+            lastFailedAction = nil
+            let openingMsg = ChatMessage(role: .assistant, text: openingQuestion)
+            messages = [openingMsg]
+        }
+        persistCurrentSession(preferredTitle: topicTitle)
+        if let firstMsg = messages.first {
+            TextToSpeechService.shared.autoSpeakIfEnabled(
+                id: "msg_\(firstMsg.id.uuidString)",
+                text: firstMsg.text
+            )
+        }
     }
 
     private func requestInitialPhotoAnalysis(
@@ -777,6 +956,8 @@ final class AppState {
         let historySnapshot = messages
         let userName = userProfile.displayName
         let userGender = userProfile.gender
+        let familySummary = globalMemory.compactFamilyPromptSummary
+        let faceSummary = currentFaceTagsSummary
 
         Task { [weak self] in
             guard let self else { return }
@@ -786,11 +967,17 @@ final class AppState {
                     metadataList: metadata,
                     existingHistory: historySnapshot,
                     userName: userName,
-                    userGender: userGender
+                    userGender: userGender,
+                    globalFamilySummary: familySummary,
+                    faceTagsSummary: faceSummary
                 )
                 guard self.currentSessionID == sessionID else { return }
                 if let patch = reply.extractedMemory {
                     self.sessionMemory.merge(patch: patch)
+                    if let newPeople = patch.people, !newPeople.isEmpty {
+                        self.globalMemory.recordPeople(newPeople)
+                        LocalMemoirStore.saveGlobalMemory(self.globalMemory)
+                    }
                 }
                 let aiMsg = ChatMessage(role: .assistant, text: reply.displayText)
                 withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
@@ -827,15 +1014,21 @@ final class AppState {
         }
     }
 
-    /// Appends user's message and triggers AI follow-up reply (or built-in diary generation if requested).
-    func commitUserMessage(_ text: String) {
+    /// Appends user's message (plus optional preserved original voice clip) and triggers AI follow-up reply.
+    func commitUserMessage(_ text: String, voiceClip: ElderVoiceClip? = nil) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
         TextToSpeechService.shared.stop()
         removeTrailingErrorMessage()
 
-        let userMsg = ChatMessage(role: .user, text: trimmed)
+        var resolvedClip = voiceClip
+        if var clip = resolvedClip {
+            clip.transcript = trimmed
+            resolvedClip = clip
+        }
+
+        let userMsg = ChatMessage(role: .user, text: trimmed, voiceClip: resolvedClip)
         withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
             messages.append(userMsg)
         }
@@ -895,6 +1088,8 @@ final class AppState {
         let memorySnapshot = sessionMemory
         let turnNum = aiQuestionCount
         let userName = userProfile.displayName
+        let familySummary = globalMemory.compactFamilyPromptSummary
+        let faceSummary = currentFaceTagsSummary
 
         Task { [weak self] in
             guard let self else { return }
@@ -904,11 +1099,17 @@ final class AppState {
                     photos: photosSnapshot,
                     knownMemory: memorySnapshot,
                     aiTurnNumber: turnNum,
-                    userName: userName
+                    userName: userName,
+                    globalFamilySummary: familySummary,
+                    faceTagsSummary: faceSummary
                 )
                 guard self.currentSessionID == sessionID else { return }
                 if let patch = reply.extractedMemory {
                     self.sessionMemory.merge(patch: patch)
+                    if let newPeople = patch.people, !newPeople.isEmpty {
+                        self.globalMemory.recordPeople(newPeople)
+                        LocalMemoirStore.saveGlobalMemory(self.globalMemory)
+                    }
                 }
                 let aiMsg = ChatMessage(role: .assistant, text: reply.displayText)
                 withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
@@ -962,6 +1163,30 @@ final class AppState {
         let memorySnapshot = sessionMemory
         let photosSnapshot = confirmedPhotos
         let userName = userProfile.displayName
+        let faceSummary = currentFaceTagsSummary
+
+        // Collect all valid elder storytelling voice clips from this conversation (exclude tiny wrap-up commands)
+        let preservedVoiceClips: [ElderVoiceClip] = messagesSnapshot.compactMap { msg in
+            guard msg.role == .user, let clip = msg.voiceClip, clip.fileExists else { return nil }
+            if shouldDirectlyTriggerDiaryGeneration(for: msg.text) && msg.text.count <= 14 {
+                return nil
+            }
+            return clip
+        }
+
+        // Gather merged people tags from both photo face-tagging and AI memory extraction
+        var mergedPeople: [String] = []
+        let faceTaggedNames = photosSnapshot.flatMap { $0.faceTags.filter(\.isNamed).map(\.personName) }
+        for raw in faceTaggedNames + memorySnapshot.people {
+            let clean = GlobalMemoryBook.normalizePersonName(raw)
+            if !clean.isEmpty && !mergedPeople.contains(clean) {
+                mergedPeople.append(clean)
+            }
+        }
+        var faceTagsMap: [String: [PhotoFaceTag]] = [:]
+        for item in photosSnapshot where !item.filename.isEmpty && !item.faceTags.isEmpty {
+            faceTagsMap[item.filename] = item.faceTags
+        }
 
         Task { [weak self] in
             guard let self else { return }
@@ -970,7 +1195,8 @@ final class AppState {
                     messages: messagesSnapshot,
                     knownMemory: memorySnapshot,
                     photoCount: photosSnapshot.count,
-                    userName: userName
+                    userName: userName,
+                    faceTagsSummary: faceSummary
                 )
 
                 let diaryID = UUID()
@@ -1006,11 +1232,18 @@ final class AppState {
                     pdfFilename: pdfFilename,
                     createdAt: Date(),
                     updatedAt: Date(),
-                    revisionHistory: []
+                    revisionHistory: [],
+                    voiceClips: preservedVoiceClips,
+                    peopleTags: mergedPeople,
+                    photoFaceTagsByFilename: faceTagsMap
                 )
 
                 self.diaries.insert(entry, at: 0)
                 LocalMemoirStore.saveDiaries(self.diaries)
+                if !mergedPeople.isEmpty {
+                    self.globalMemory.recordPeople(mergedPeople)
+                    LocalMemoirStore.saveGlobalMemory(self.globalMemory)
+                }
 
                 guard self.currentSessionID == sessionID else {
                     self.isGeneratingDiary = false
@@ -1270,7 +1503,9 @@ final class AppState {
         transcript: String,
         confirmButtonTitle: String = "确认发送",
         customContext: String? = nil,
-        onConfirm: @escaping (String) -> Void
+        capturedAudioURL: URL? = nil,
+        capturedDuration: Double = 0,
+        onConfirm: @escaping (_ confirmedText: String, _ voiceClip: ElderVoiceClip?) -> Void
     ) {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -1293,7 +1528,10 @@ final class AppState {
                 initialText: trimmed,
                 recentContext: recentDialogue,
                 knownMemory: sessionMemory,
+                globalFamilySummary: globalMemory.compactFamilyPromptSummary,
                 confirmButtonTitle: confirmButtonTitle,
+                capturedAudioURL: capturedAudioURL,
+                capturedDuration: capturedDuration,
                 onConfirm: onConfirm
             )
         }
@@ -1334,7 +1572,8 @@ final class AppState {
         let restoredPhotos: [PhotoCardItem] = record.photoFilenames.enumerated().compactMap { idx, name in
             guard let img = LocalMemoirStore.loadPhoto(filename: name) else { return nil }
             let meta = idx < record.photoMetadataList.count ? record.photoMetadataList[idx] : PhotoMetadata()
-            return PhotoCardItem(image: img, filename: name, metadata: meta)
+            let tags = record.photoFaceTagsByFilename[name] ?? []
+            return PhotoCardItem(image: img, filename: name, metadata: meta, faceTags: tags)
         }
 
         withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) {
@@ -1412,6 +1651,11 @@ final class AppState {
             return confirmedPhotos.count > 1 ? "分享了 \(confirmedPhotos.count) 张照片" : "照片回忆对话"
         }()
 
+        var faceTagsMap: [String: [PhotoFaceTag]] = [:]
+        for photo in confirmedPhotos where !photo.filename.isEmpty && !photo.faceTags.isEmpty {
+            faceTagsMap[photo.filename] = photo.faceTags
+        }
+
         let now = Date()
         let record = ChatSessionRecord(
             id: currentSessionID,
@@ -1420,6 +1664,7 @@ final class AppState {
             updatedAt: now,
             photoFilenames: confirmedPhotos.map { $0.filename }.filter { !$0.isEmpty },
             photoMetadataList: confirmedPhotos.map { $0.metadata },
+            photoFaceTagsByFilename: faceTagsMap,
             messages: messages.filter { !$0.isError },
             memoryNotes: sessionMemory,
             aiQuestionCount: aiQuestionCount,

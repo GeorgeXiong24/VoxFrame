@@ -174,9 +174,21 @@ struct VoiceTranscriptReviewOverlay: View {
                             inspectionTask?.cancel()
                             speechService.cancelRecording()
                             tts.stop()
+
+                            // Persist the elder's real `.m4a` original storytelling clip paired with corrected text!
+                            var savedClip: ElderVoiceClip? = nil
+                            if let tempURL = session.capturedAudioURL,
+                               let persistedFilename = LocalMemoirStore.persistVoiceClip(from: tempURL) {
+                                savedClip = ElderVoiceClip(
+                                    filename: persistedFilename,
+                                    transcript: finalText,
+                                    durationSeconds: max(0.5, session.capturedDuration)
+                                )
+                            }
+
                             let confirmAction = session.onConfirm
                             onDismiss()
-                            confirmAction(finalText)
+                            confirmAction(finalText, savedClip)
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "paperplane.fill")
@@ -619,7 +631,8 @@ struct VoiceTranscriptReviewOverlay: View {
                     transcript: transcript,
                     recentContext: session.recentContext,
                     knownMemory: session.knownMemory,
-                    userName: userName
+                    userName: userName,
+                    globalFamilySummary: session.globalFamilySummary
                 )
                 guard !Task.isCancelled else { return }
 
@@ -686,7 +699,7 @@ struct VoiceTranscriptReviewOverlay: View {
 
         startTask?.cancel()
         startTask = Task {
-            let started = await speechService.startRecording()
+            let started = await speechService.startRecording(captureOriginalAudio: false)
             if !started && !Task.isCancelled {
                 await MainActor.run {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
@@ -809,6 +822,9 @@ struct VoiceTranscriptReviewOverlay: View {
         startTask?.cancel()
         speechService.cancelRecording()
         tts.stop()
+        if let tempURL = session.capturedAudioURL {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
         withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
             cardVisible = false
         }

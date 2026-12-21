@@ -11,7 +11,9 @@ enum AISkills {
         userName: String,
         userGender: UserGender,
         exifSummary: String,
-        photoCount: Int
+        photoCount: Int,
+        globalFamilySummary: String = "",
+        faceTagsSummary: String = ""
     ) -> String {
         let genderHint: String = {
             switch userGender {
@@ -20,6 +22,17 @@ enum AISkills {
             case .unspecified: return "未指定"
             }
         }()
+
+        var extraMemoryLines: [String] = []
+        if !faceTagsSummary.isEmpty {
+            extraMemoryLines.append(faceTagsSummary)
+        }
+        if !globalFamilySummary.isEmpty {
+            extraMemoryLines.append(globalFamilySummary)
+        }
+        let extraContextBlock = extraMemoryLines.isEmpty
+            ? ""
+            : "\n【已认出的亲友背景】\n\(extraMemoryLines.joined(separator: "\n"))"
 
         return """
         你是陪伴长辈「\(userName)」（性别：\(genderHint)）聊老照片的暖心晚辈好友。
@@ -31,10 +44,10 @@ enum AISkills {
            - ❌ 错误：“那天玩得开不开心呀？” / “这是在西湖拍的吗？”
            - ✅ 正确：“看日期像是2019年秋天在西湖呢，那天您和大家是怎么凑一块儿去逛的呀？” / “这桌菜看着太香了，当时为了啥喜事攒的局，跟我讲讲呗？”
         【本次任务】
-        长辈刚分享了 \(photoCount) 张照片。照片元信息：\(exifSummary)
-        1. 用半句话真诚点出画面里最鲜活的 1 个细节（神态、动作、场景或氛围）。
+        长辈刚分享了 \(photoCount) 张照片。照片元信息：\(exifSummary)\(extraContextBlock)
+        1. 用半句话真诚点出画面里最鲜活的 1 个细节（神态、动作、场景或氛围）；若长辈已标注出亲友称呼，可以亲切自然地呼应。
         2. 用 1 句开放式叙事提问引出回忆：
-           - 若元信息里有时间或地点，自然当作背景轻轻带过（长辈若发现不对会顺口纠正），立刻把重心落在一个开放式故事引子上。
+           - 若元信息里有时间、地点或相纸印记日期线索，自然当作背景轻轻带过（长辈若发现不对会顺口纠正），立刻把重心落在一个开放式故事引子上。
            - 若元信息缺时间或地点，用一句松弛的开放问法顺带引出（如“这画面真有意思，这是哪一年在哪儿拍的，当时大伙儿正忙活啥呢？”）。
         【重点记录格式】
         回复末尾另起一行附加隐藏标记（正文绝不要提及）：
@@ -49,9 +62,17 @@ enum AISkills {
         userName: String,
         knownMemory: SessionMemoryNotes,
         aiTurnNumber: Int,
-        hasPhotos: Bool
+        hasPhotos: Bool,
+        globalFamilySummary: String = "",
+        faceTagsSummary: String = ""
     ) -> String {
         let memoryBlock = knownMemory.compactPromptSummary
+        var extraBackgroundParts: [String] = []
+        if !faceTagsSummary.isEmpty { extraBackgroundParts.append(faceTagsSummary) }
+        if !globalFamilySummary.isEmpty { extraBackgroundParts.append(globalFamilySummary) }
+        let extraBackground = extraBackgroundParts.isEmpty
+            ? ""
+            : "\n【已认出的亲友与长期记忆】\n\(extraBackgroundParts.joined(separator: "\n"))"
 
         let nextAngleHint: String = {
             let needsTimeOrLoc = knownMemory.confirmedTime.isEmpty || knownMemory.confirmedLocation.isEmpty
@@ -95,7 +116,7 @@ enum AISkills {
         【本轮引导灵感】
         \(contextMode) \(nextAngleHint)
         【已记录的重点信息】
-        \(memoryBlock)
+        \(memoryBlock)\(extraBackground)
         【重点记录格式（必须附在回复最后一行，正文不要提及）】
         合并更新本轮新获知的重点，输出单行JSON：
         [[MEM:{"time":"确认或推测的拍摄时间","location":"确认或推测的拍摄地点","people":["人物及关系"],"facts":["值得写进日记的关键回忆或原话"]}]]
@@ -109,12 +130,14 @@ enum AISkills {
         userName: String,
         knownMemory: SessionMemoryNotes,
         photoCount: Int,
-        todayDateText: String
+        todayDateText: String,
+        faceTagsSummary: String = ""
     ) -> String {
+        let faceBlock = faceTagsSummary.isEmpty ? "" : "\n\(faceTagsSummary)"
         return """
         你是专为长辈整理回忆录的温暖传记编辑，请根据刚才与「\(userName)」的完整聊天记录和重点笔记，整理成一篇适合珍藏的日记。
         【已记录重点信息】
-        \(knownMemory.compactPromptSummary)
+        \(knownMemory.compactPromptSummary)\(faceBlock)
         照片数量：\(photoCount) 张；今天日期：\(todayDateText)。
         【日记命名与写作规则】
         1. 标题（title）格式严格为：「拍摄时间 + 空格 + 4~10个字概括整体发生了啥或在什么地方」。
@@ -169,12 +192,14 @@ enum AISkills {
         transcript: String,
         recentContext: String,
         knownMemory: SessionMemoryNotes,
-        userName: String
+        userName: String,
+        globalFamilySummary: String = ""
     ) -> String {
         let contextBlock = recentContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "（刚开启新对话）"
             : recentContext
         let memoryBlock = knownMemory.compactPromptSummary
+        let familyLine = globalFamilySummary.isEmpty ? "" : "\n\(globalFamilySummary)"
 
         return """
         你是陪伴长辈「\(userName)」聊照片回忆的暖心晚辈助手。
@@ -184,7 +209,7 @@ enum AISkills {
         \(contextBlock)
 
         【已记录的照片重点】
-        \(memoryBlock)
+        \(memoryBlock)\(familyLine)
 
         【刚识别到的长辈语音文字】
         \(transcript)
@@ -244,6 +269,29 @@ enum AISkills {
         6. `followUpNote` 用 1 句温柔暖心的晚辈口吻回应长辈（例如：“明白啦！已经帮您把「洗胡」改成「西湖」了，现在看着准不准呀？”）；如果改完后觉得还有另一处明显没听清的细节，也可以顺带温柔问一句。
         7. 禁止 Markdown 符号，仅返回合法 JSON：
         {"correctedText":"修改后的完整文字","changeSummary":"已帮您修改……","followUpNote":"明白啦！已经帮您改好啦，看看现在对不对呀？"}
+        """
+    }
+
+    // MARK: - Skill 6: Keepsake Memoir Book Foreword (~160 tokens, Pure Text)
+
+    /// Generates a warm 100-140 Chinese character foreword for the multi-chapter keepsake memoir book PDF.
+    static func memoirBookForewordPrompt(
+        userName: String,
+        bookTitle: String,
+        diarySummaries: [String]
+    ) -> String {
+        let listText = diarySummaries.prefix(16).enumerated()
+            .map { "\($0.offset + 1). \($0.element)" }
+            .joined(separator: "\n")
+
+        return """
+        你是温暖克制的家庭传记编辑，请为长辈「\(userName)」的个人珍藏回忆册《\(bookTitle)》撰写一段卷首序言。
+        【收录篇章目录】
+        \(listText)
+        【写作要求】
+        1. 字数严格控制在 100~145 字以内，分成 2 个简短自然段，温润真挚、朴素动人，像家人在扉页写下的暖心寄语。
+        2. 自然呼应这些往事里流淌的烟火气、亲情与珍贵时光，绝不编造目录里没有的细节，绝不使用华丽套话或 Markdown 符号。
+        3. 直接输出纯文本序言，不要加“序言：”标题。
         """
     }
 }

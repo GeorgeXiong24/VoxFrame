@@ -3,21 +3,27 @@ import ImageIO
 import CoreLocation
 import Photos
 
-/// Extracted capture metadata from photo EXIF / GPS / optional PHAsset lookup.
+/// Extracted capture metadata from photo EXIF / GPS / optional PHAsset lookup / on-device vintage date-stamp OCR.
 struct PhotoMetadata: Codable, Equatable {
     var captureDateText: String?
     var locationText: String?
     var latitude: Double?
     var longitude: Double?
+    /// Optional on-device Vision OCR clue (e.g. orange film date stamp "'98 10 18" on scanned physical photos).
+    var ocrDateClue: String? = nil
+    /// Optional PHAsset localIdentifier so Home Album Discovery won't repeatedly suggest already-chatted photos.
+    var assetIdentifier: String? = nil
 
     var hasAnyInfo: Bool {
-        !(captureDateText ?? "").isEmpty || !(locationText ?? "").isEmpty
+        !(captureDateText ?? "").isEmpty || !(locationText ?? "").isEmpty || !(ocrDateClue ?? "").isEmpty
     }
 
     var conciseDescription: String {
         var parts: [String] = []
         if let date = captureDateText, !date.isEmpty {
             parts.append("拍摄时间约 \(date)")
+        } else if let clue = ocrDateClue, !clue.isEmpty {
+            parts.append("相纸印记线索：\(clue)")
         }
         if let loc = locationText, !loc.isEmpty {
             parts.append("拍摄地点约 \(loc)")
@@ -106,6 +112,7 @@ enum PhotoMetadataExtractor {
         }
 
         var metadata = PhotoMetadata()
+        metadata.assetIdentifier = assetIdentifier
         if let capturedDate {
             metadata.captureDateText = chineseDisplayFormatter.string(from: capturedDate)
         }

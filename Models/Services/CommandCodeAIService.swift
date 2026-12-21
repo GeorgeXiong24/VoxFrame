@@ -100,14 +100,18 @@ final class CommandCodeAIService {
         metadataList: [PhotoMetadata],
         existingHistory: [ChatMessage],
         userName: String,
-        userGender: UserGender
+        userGender: UserGender,
+        globalFamilySummary: String = "",
+        faceTagsSummary: String = ""
     ) async throws -> AIChatReply {
         let exifSummary = PhotoMetadata.combinedSummary(from: metadataList)
         let systemPrompt = AISkills.photoInitialPrompt(
             userName: userName,
             userGender: userGender,
             exifSummary: exifSummary,
-            photoCount: images.count
+            photoCount: images.count,
+            globalFamilySummary: globalFamilySummary,
+            faceTagsSummary: faceTagsSummary
         )
 
         var apiMessages: [[String: Any]] = [
@@ -157,13 +161,17 @@ final class CommandCodeAIService {
         photos: [UIImage],
         knownMemory: SessionMemoryNotes,
         aiTurnNumber: Int,
-        userName: String
+        userName: String,
+        globalFamilySummary: String = "",
+        faceTagsSummary: String = ""
     ) async throws -> AIChatReply {
         let systemPrompt = AISkills.memoryFollowUpPrompt(
             userName: userName,
             knownMemory: knownMemory,
             aiTurnNumber: aiTurnNumber,
-            hasPhotos: !photos.isEmpty
+            hasPhotos: !photos.isEmpty,
+            globalFamilySummary: globalFamilySummary,
+            faceTagsSummary: faceTagsSummary
         )
 
         var apiMessages: [[String: Any]] = [
@@ -205,14 +213,16 @@ final class CommandCodeAIService {
         messages: [ChatMessage],
         knownMemory: SessionMemoryNotes,
         photoCount: Int,
-        userName: String
+        userName: String,
+        faceTagsSummary: String = ""
     ) async throws -> GeneratedDiaryPayload {
         let todayText = Self.chineseDateFormatter.string(from: Date())
         let systemPrompt = AISkills.diaryGenerationPrompt(
             userName: userName,
             knownMemory: knownMemory,
             photoCount: photoCount,
-            todayDateText: todayText
+            todayDateText: todayText,
+            faceTagsSummary: faceTagsSummary
         )
 
         let transcript = messages
@@ -264,13 +274,15 @@ final class CommandCodeAIService {
         transcript: String,
         recentContext: String,
         knownMemory: SessionMemoryNotes,
-        userName: String
+        userName: String,
+        globalFamilySummary: String = ""
     ) async throws -> VoiceInspectionPayload {
         let systemPrompt = AISkills.voiceTranscriptInspectionPrompt(
             transcript: transcript,
             recentContext: recentContext,
             knownMemory: knownMemory,
-            userName: userName
+            userName: userName,
+            globalFamilySummary: globalFamilySummary
         )
 
         let apiMessages: [[String: Any]] = [
@@ -312,6 +324,28 @@ final class CommandCodeAIService {
             throw AIServiceError.invalidJSON
         }
         return payload
+    }
+
+    // MARK: - 6. Keepsake Memoir Book Foreword (Pure Text)
+
+    func generateMemoirBookForeword(
+        userName: String,
+        bookTitle: String,
+        diarySummaries: [String]
+    ) async throws -> String {
+        let systemPrompt = AISkills.memoirBookForewordPrompt(
+            userName: userName,
+            bookTitle: bookTitle,
+            diarySummaries: diarySummaries
+        )
+        let apiMessages: [[String: Any]] = [
+            ["role": "system", "content": systemPrompt],
+            ["role": "user", "content": "请为这本回忆册撰写一段温暖朴素的卷首序言。"]
+        ]
+        let rawContent = try await sendChatCompletion(messages: apiMessages)
+        return rawContent
+            .replacingOccurrences(of: "**", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Core HTTP Request (Default Thinking Intensity)

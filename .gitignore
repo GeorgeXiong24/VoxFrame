@@ -33,6 +33,14 @@ WorkspaceSettings.xcsettings
 .idea/
 .gemini/
 .antigravity/
+.codex/
+.windsurf/
+.aider*
+*.swp
+*.swo
+*.tmp
+*.bak
+*.log
 
 # Signing material, certificates & secrets
 *.p12
@@ -50,15 +58,26 @@ WorkspaceSettings.xcsettings
 *Secrets*.plist
 GoogleService-Info.plist
 
-# Companion skill & runtime user data (real photos, diaries, stories — never public)
+# Companion skill & runtime user data (real photos, diaries, voices, videos, memory JSONs — never public)
 agent.md
 /reports/
 /images/
 MemoirMedia/
+Voices/
+MemoirVideos/
 Diaries/
 resource/
+pcm_sessions_v1.json
+pcm_diaries_v1.json
+pcm_global_memory_v1.json
+pcm_user_avatar.jpg
 *.docx
 *.pdf
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.aac
 
 # Local signing & API key config (never commit secrets)
 Local.xcconfig
