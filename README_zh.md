@@ -59,19 +59,6 @@
 
 ---
 
-## 🚀 在你的 iPhone 上亲自试试
-
-本项目采用原生 **SwiftUI** 开发，支持 iOS 17+。
-
-1. **克隆仓库**，使用 Xcode 打开 `VoxFrame.xcodeproj`。
-2. **在根目录新建 `Local.xcconfig`**（已列入 `.gitignore`，密钥绝不会泄露）：
-   ```xcconfig
-   DEVELOPMENT_TEAM = 你的苹果开发者团队ID
-   COMMANDCODE_API_KEY = 你的API密钥
-   ```
-3. *（可选）***放入离线语音模型**：将 `matcha-icefall-zh-baker` 模型文件夹与 `vocos-22khz-univ.onnx` 放入 `TTSModels/` 目录即可开启 100% 离线温柔女声（未放入时会自动平滑回退到苹果系统语音）。
-4. 连接 iPhone 按下 **运行（`⌘R`）**，然后把手机递给家里最想倾听的那个人。
-
 <details>
 <summary><strong>🛠️ 给好奇的开发者：幕后用了什么技术？</strong></summary>
 

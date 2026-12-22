@@ -59,19 +59,6 @@ Imagine sitting with your grandmother on a Sunday afternoon:
 
 ---
 
-## 🚀 Try It on Your iPhone
-
-Everything is built natively with **SwiftUI** for iOS 17+.
-
-1. **Clone & open** `VoxFrame.xcodeproj` in Xcode.
-2. **Create `Local.xcconfig`** in the project root (already git-ignored so your keys stay private):
-   ```xcconfig
-   DEVELOPMENT_TEAM = YOUR_APPLE_TEAM_ID
-   COMMANDCODE_API_KEY = YOUR_API_KEY
-   ```
-3. *(Optional)* **Add offline voice weights**: Place the bundled `matcha-icefall-zh-baker` model folder and `vocos-22khz-univ.onnx` inside `TTSModels/` to enable the 100% offline warm Mandarin voice (otherwise VoxFrame gracefully falls back to Apple's system voice).
-4. Press **Run (`⌘R`)** on your iPhone — and hand it to someone whose stories deserve to be remembered.
-
 <details>
 <summary><strong>🛠️ For curious developers: what's under the hood?</strong></summary>
 
