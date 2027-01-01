@@ -23,8 +23,10 @@ struct PhotoFaceTaggingOverlay: View {
     }
 
     private var quickSuggestionNames: [String] {
-        var list: [String] = ["我本人"]
-        let defaultRelatives = ["老伴", "儿子", "女儿", "孙子", "孙女", "老同学"]
+        var list: [String] = [L("我本人", "Me")]
+        let defaultRelatives = AppLanguageSettings.shared.isEnglish
+            ? ["Spouse", "Son", "Daughter", "Grandson", "Granddaughter", "Old Friend"]
+            : ["老伴", "儿子", "女儿", "孙子", "孙女", "老同学"]
         for person in knownPeople.prefix(10) {
             if !list.contains(person.displayName) {
                 list.append(person.displayName)
@@ -45,46 +47,54 @@ struct PhotoFaceTaggingOverlay: View {
 
             VStack(spacing: 14) {
                 // Top Header Bar
-                HStack {
+                HStack(spacing: 8) {
                     Button {
                         stopVoiceIfNeeded()
                         onDismiss()
                     } label: {
-                        Text("取消")
-                            .font(.system(size: 17, weight: .semibold))
+                        Text(L("取消", "Cancel"))
+                            .font(.system(size: 16.5, weight: .semibold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 16)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
                             .frame(height: 44)
                             .background(Color.white.opacity(0.16))
                             .clipShape(Capsule())
                     }
+                    .fixedSize(horizontal: true, vertical: false)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     VStack(spacing: 2) {
-                        Text("点脸认亲")
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                        Text(L("点脸认亲", "Tag People"))
+                            .font(.system(size: 19, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("轻点照片上的人脸框，告诉我他是谁")
-                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Text(L("轻点照片上的人脸框，告诉我他是谁", "Tap a face to name them"))
+                            .font(.system(size: 12.5))
                             .foregroundStyle(.white.opacity(0.78))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Button {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         stopVoiceIfNeeded()
                         onSave(tags)
                     } label: {
-                        Text("完成")
-                            .font(.system(size: 17, weight: .bold))
+                        Text(L("完成", "Done"))
+                            .font(.system(size: 16.5, weight: .bold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
+                            .lineLimit(1)
+                            .padding(.horizontal, 16)
                             .frame(height: 44)
                             .background(AppTheme.accentGradient)
                             .clipShape(Capsule())
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
@@ -127,7 +137,7 @@ struct PhotoFaceTaggingOverlay: View {
                                                 )
                                                 .frame(width: boxW, height: boxH)
 
-                                            Text(tag.isNamed ? tag.personName : "点我认人 \(idx + 1)")
+                                            Text(tag.isNamed ? tag.personName : L("点我认人 \(idx + 1)", "Face \(idx + 1)"))
                                                 .font(.system(size: 13.5, weight: .bold, design: .rounded))
                                                 .foregroundStyle(.white)
                                                 .lineLimit(1)
@@ -175,7 +185,7 @@ struct PhotoFaceTaggingOverlay: View {
         VStack(alignment: .leading, spacing: 12) {
             if let idx = selectedTagIndex {
                 HStack {
-                    Text("正在标注第 \(idx + 1) 位亲友")
+                    Text(L("正在标注第 \(idx + 1) 位亲友", "Tagging Person \(idx + 1)"))
                         .font(.system(size: 17.5, weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
                     Spacer()
@@ -185,7 +195,7 @@ struct PhotoFaceTaggingOverlay: View {
                             tags[idx].personName = ""
                             customNameInput = ""
                         } label: {
-                            Text("清除称呼")
+                            Text(L("清除称呼", "Clear"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(AppTheme.secondaryText)
                         }
@@ -221,9 +231,10 @@ struct PhotoFaceTaggingOverlay: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: isListeningName ? "stop.circle.fill" : "mic.fill")
-                                .font(.system(size: 16, weight: .bold))
-                            Text(isListeningName ? "说完点这里" : "点一下说称呼")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .font(.system(size: 15.5, weight: .bold))
+                            Text(isListeningName ? L("说完点这里", "Stop") : L("点一下说称呼", "Say Name"))
+                                .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                                .lineLimit(1)
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
@@ -232,9 +243,10 @@ struct PhotoFaceTaggingOverlay: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(ScalePressButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
 
                     HStack(spacing: 6) {
-                        TextField("或输入称呼（如二舅）", text: $customNameInput)
+                        TextField(L("或输入称呼（如二舅）", "Or type a name..."), text: $customNameInput)
                             .font(.system(size: 16.5))
                             .foregroundStyle(AppTheme.primaryText)
                             .submitLabel(.done)
@@ -243,11 +255,12 @@ struct PhotoFaceTaggingOverlay: View {
                             }
 
                         if !customNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button("贴上") {
+                            Button(L("贴上", "Save")) {
                                 applyCustomName(toIndex: idx)
                             }
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(AppTheme.accent)
+                            .fixedSize()
                         }
                     }
                     .padding(.horizontal, 12)
@@ -264,11 +277,13 @@ struct PhotoFaceTaggingOverlay: View {
                     Text(hint)
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(AppTheme.accent)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text("请轻点上方照片中的任意人脸框进行标注")
+                Text(L("请轻点上方照片中的任意人脸框进行标注", "Tap any face box in the photo above to label it"))
                     .font(.system(size: 16.5, weight: .medium))
                     .foregroundStyle(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 8)
             }
@@ -289,7 +304,7 @@ struct PhotoFaceTaggingOverlay: View {
         guard !cleaned.isEmpty, idx < tags.count else { return }
         tags[idx].personName = cleaned
         customNameInput = cleaned
-        voiceHint = "已贴上「\(cleaned)」名牌！"
+        voiceHint = L("已贴上「\(cleaned)」名牌！", "Tagged as \"\(cleaned)\"!")
 
         // Automatically advance to the next unnamed face for smooth elder flow
         if let nextUnnamed = tags.first(where: { !$0.isNamed && $0.id != tags[idx].id }) {
@@ -317,20 +332,20 @@ struct PhotoFaceTaggingOverlay: View {
                     if !normalized.isEmpty {
                         assignName(normalized, toIndex: idx)
                     } else {
-                        voiceHint = "没听清称呼，可以再说一次（比如直接说「二舅」）"
+                        voiceHint = L("没听清称呼，可以再说一次（比如直接说「二舅」）", "Didn't catch the name. Try saying it again (e.g., \"Uncle Ben\").")
                     }
                 }
             }
         } else {
             UIApplication.dismissKeyboard()
             isListeningName = true
-            voiceHint = "正在听，请说出这位亲友的称呼（例如：二舅、老伴）..."
+            voiceHint = L("正在听，请说出这位亲友的称呼（例如：二舅、老伴）...", "Listening... Say who this person is (e.g., Mom, Uncle Ben)...")
             Task {
                 let started = await speechService.startRecording(captureOriginalAudio: false)
                 if !started {
                     await MainActor.run {
                         isListeningName = false
-                        voiceHint = speechService.errorMessage ?? "无法启动语音输入"
+                        voiceHint = speechService.errorMessage ?? L("无法启动语音输入", "Could not start voice input")
                     }
                 }
             }

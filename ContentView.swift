@@ -5,6 +5,8 @@ struct ContentView: View {
     @State private var sidebarDragOffset: CGFloat = 0
     @State private var isDraggingSidebar: Bool = false
 
+    private var languageSettings: AppLanguageSettings { AppLanguageSettings.shared }
+
     var body: some View {
         ZStack {
             // Root full-bleed warm alabaster background covering top status bar & bottom home indicator seamlessly
@@ -134,9 +136,20 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $appState.showVoiceSettings) {
-            VoiceSettingsSheetView()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            VoiceSettingsSheetView(
+                userName: appState.userProfile.displayName,
+                onLogout: {
+                    appState.logout()
+                }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .onChange(of: appState.isLoggedIn) { _, isLoggedIn in
+            if !isLoggedIn {
+                sidebarDragOffset = 0
+                isDraggingSidebar = false
+            }
         }
         .onChange(of: appState.isSidebarOpen) { _, isOpen in
             if isOpen {
@@ -154,6 +167,7 @@ struct ContentView: View {
                 UIApplication.dismissKeyboard()
             }
         }
+        .environment(\.locale, languageSettings.language.locale)
     }
 }
 

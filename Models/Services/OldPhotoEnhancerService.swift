@@ -95,7 +95,7 @@ enum OldPhotoEnhancerService {
                     .filter { !$0.isEmpty }
                 if digits.count >= 3, let yy = Int(digits[0]), let m = Int(digits[1]), let d = Int(digits[2]) {
                     let fullYear = yy >= 50 ? (1900 + yy) : (2000 + yy)
-                    return "\(fullYear)年\(m)月\(d)日"
+                    return formatYMD(year: fullYear, month: m, day: d)
                 }
             }
 
@@ -113,11 +113,35 @@ enum OldPhotoEnhancerService {
             .filter { !$0.isEmpty }
         guard !digits.isEmpty else { return raw }
         if digits.count >= 3, let y = Int(digits[0]), let m = Int(digits[1]), let d = Int(digits[2]) {
-            return "\(y)年\(m)月\(d)日"
+            return formatYMD(year: y, month: m, day: d)
         } else if digits.count >= 2, let y = Int(digits[0]), let m = Int(digits[1]) {
+            if AppLanguageSettings.currentLanguage.isEnglish {
+                let comps = DateComponents(year: y, month: m, day: 1)
+                if let date = Calendar(identifier: .gregorian).date(from: comps) {
+                    let f = DateFormatter()
+                    f.locale = Locale(identifier: "en_US")
+                    f.dateFormat = "MMM yyyy"
+                    return f.string(from: date)
+                }
+                return "\(y)-\(m)"
+            }
             return "\(y)年\(m)月"
         }
-        return "\(digits[0])年"
+        return AppLanguageSettings.currentLanguage.isEnglish ? digits[0] : "\(digits[0])年"
+    }
+
+    private static func formatYMD(year: Int, month: Int, day: Int) -> String {
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let comps = DateComponents(year: year, month: month, day: day)
+            if let date = Calendar(identifier: .gregorian).date(from: comps) {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: "en_US")
+                f.dateFormat = "MMM d, yyyy"
+                return f.string(from: date)
+            }
+            return "\(year)-\(month)-\(day)"
+        }
+        return "\(year)年\(month)月\(day)日"
     }
 
     // MARK: - Vision Rectangle Detection + CoreImage Perspective Warping

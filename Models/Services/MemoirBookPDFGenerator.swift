@@ -31,7 +31,15 @@ enum MemoirBookPDFGenerator {
     }
 
     static func defaultForeword(userName: String, diaryCount: Int) -> String {
-        """
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let storyWord = diaryCount == 1 ? "cherished story" : "cherished stories"
+            return """
+            Within these pages live \(userName)'s warmest memories, familiar voices, and treasured moments. Every photograph holds the laughter, everyday joys, and love that time has turned into our family's richest heirloom.
+
+            This keepsake volume brings together \(diaryCount) \(storyWord). May these lovingly preserved moments be read, shared, and cherished for generations to come.
+            """
+        }
+        return """
         翻开这本珍藏册，每一页都留着「\(userName)」最真实的笑声与滚烫的记忆。那些老照片背后的人和事、烟火气里的寻常欢喜，经过岁月的沉淀，都成了家里最宝贵的财富。
 
         本书共收录 \(diaryCount) 篇温暖往事。愿这些被温柔记下的光阴，代代传阅，常读常暖。
@@ -62,7 +70,7 @@ enum MemoirBookPDFGenerator {
         let pageMap = computeEntryStartPages(chapters: chapters, hasForeword: !foreword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
         let metaData: [String: Any] = [
-            kCGPDFContextCreator as String: "VoxFrame 话影",
+            kCGPDFContextCreator as String: LBg("VoxFrame 话影", "VoxFrame"),
             kCGPDFContextTitle as String: bookTitle,
             kCGPDFContextAuthor as String: authorName
         ]
@@ -119,9 +127,11 @@ enum MemoirBookPDFGenerator {
             )
 
             // 4. Era Chapters & Diaries
+            let isEn = AppLanguageSettings.currentLanguage.isEnglish
             let chineseNumerals = ["壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖", "拾"]
             for (cIdx, chapter) in chapters.enumerated() {
                 let numLabel = cIdx < chineseNumerals.count ? chineseNumerals[cIdx] : "\(cIdx + 1)"
+                let chapterLabel = isEn ? "CHAPTER \(cIdx + 1)" : "第 \(numLabel) 辑"
 
                 for (eIdx, entry) in chapter.entries.enumerated() {
                     startNewPage(showPageNumber: true)
@@ -129,7 +139,7 @@ enum MemoirBookPDFGenerator {
                     // Show a refined Era Chapter banner above the first diary of each era
                     if eIdx == 0 {
                         cursorY = drawEraBanner(
-                            chapterIndexLabel: "第 \(numLabel) 辑",
+                            chapterIndexLabel: chapterLabel,
                             eraTitle: chapter.eraTitle,
                             at: cursorY,
                             cgContext: ctx.cgContext
@@ -164,17 +174,18 @@ enum MemoirBookPDFGenerator {
         var orderKeys: [String] = []
         var grouped: [String: [DiaryEntry]] = [:]
 
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         for entry in entries {
             let year = cal.component(.year, from: entry.resolvedMemoryDate)
             let eraName: String
             switch year {
-            case ..<1970: eraName = "往昔岁月 · 六十年代及以前"
-            case 1970..<1980: eraName = "流金岁月 · 七十年代记忆"
-            case 1980..<1990: eraName = "青春芳华 · 八十年代记忆"
-            case 1990..<2000: eraName = "烟火人间 · 九十年代记忆"
-            case 2000..<2010: eraName = "千禧光阴 · 两千年代记忆"
-            case 2010..<2020: eraName = "温暖同行 · 二零一零年代"
-            default: eraName = "近年时光 · 欢聚日常"
+            case ..<1970: eraName = isEn ? "Early Years · 1960s & Before" : "往昔岁月 · 六十年代及以前"
+            case 1970..<1980: eraName = isEn ? "Golden Days · The 1970s" : "流金岁月 · 七十年代记忆"
+            case 1980..<1990: eraName = isEn ? "Youthful Years · The 1980s" : "青春芳华 · 八十年代记忆"
+            case 1990..<2000: eraName = isEn ? "Everyday Joys · The 1990s" : "烟火人间 · 九十年代记忆"
+            case 2000..<2010: eraName = isEn ? "New Century · The 2000s" : "千禧光阴 · 两千年代记忆"
+            case 2010..<2020: eraName = isEn ? "Warm Journeys · The 2010s" : "温暖同行 · 二零一零年代"
+            default: eraName = isEn ? "Recent Years · Gatherings & Joy" : "近年时光 · 欢聚日常"
             }
 
             if grouped[eraName] == nil {
@@ -215,7 +226,8 @@ enum MemoirBookPDFGenerator {
         coverPhoto: UIImage?,
         cgContext: CGContext
     ) {
-        let eyebrow = "✦  私 家 珍 藏  ·  岁 月 传 家 册  ✦" as NSString
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
+        let eyebrow = (isEn ? "✦  PRIVATE KEEPSAKE  ·  LIFE MEMOIR  ✦" : "✦  私 家 珍 藏  ·  岁 月 传 家 册  ✦") as NSString
         let ebAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Medium", size: 12) ?? UIFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: accentColor.withAlphaComponent(0.9)
@@ -248,7 +260,7 @@ enum MemoirBookPDFGenerator {
             let normalized = OldPhotoEnhancerService.normalizeOrientation(coverPhoto, maxDimension: 1400)
             _ = drawPolaroidFrame(
                 image: normalized,
-                caption: "精选时光封面",
+                caption: isEn ? "Selected Cover Moment" : "精选时光封面",
                 maxWidth: contentWidth * 0.78,
                 maxPhotoHeight: 280,
                 at: 262,
@@ -259,7 +271,7 @@ enum MemoirBookPDFGenerator {
             let path = UIBezierPath(roundedRect: sealRect, cornerRadius: 18)
             accentColor.setFill()
             path.fill()
-            let ch = "忆" as NSString
+            let ch = (isEn ? "M" : "忆") as NSString
             let chAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Semibold", size: 46) ?? UIFont.boldSystemFont(ofSize: 46),
                 .foregroundColor: UIColor.white
@@ -272,11 +284,16 @@ enum MemoirBookPDFGenerator {
         let cal = Calendar(identifier: .gregorian)
         let years = entries.map { cal.component(.year, from: $0.resolvedMemoryDate) }
         let spanText: String = {
+            if isEn {
+                let storyWord = entries.count == 1 ? "Story" : "Stories"
+                guard let minY = years.min(), let maxY = years.max() else { return "Keepsake Collection" }
+                return minY == maxY ? "\(minY) · \(entries.count) \(storyWord)" : "\(minY) — \(maxY) · \(entries.count) \(storyWord)"
+            }
             guard let minY = years.min(), let maxY = years.max() else { return "珍藏合集" }
             return minY == maxY ? "\(minY)年 · 共收录 \(entries.count) 篇回忆" : "\(minY) — \(maxY) · 共收录 \(entries.count) 篇回忆"
         }()
 
-        let authorLine = "口述珍藏：\(authorName)" as NSString
+        let authorLine = (isEn ? "Narrated by \(authorName)" : "口述珍藏：\(authorName)") as NSString
         let authorAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Semibold", size: 16) ?? UIFont.boldSystemFont(ofSize: 16),
             .foregroundColor: primaryInk
@@ -293,9 +310,14 @@ enum MemoirBookPDFGenerator {
         spanNS.draw(at: CGPoint(x: (pageWidth - sSize.width) / 2, y: 682), withAttributes: spanAttrs)
 
         let dateFmt = DateFormatter()
-        dateFmt.locale = Locale(identifier: "zh-CN")
-        dateFmt.dateFormat = "yyyy年M月 编印于 VoxFrame 话影"
-        let printLine = dateFmt.string(from: Date()) as NSString
+        if isEn {
+            dateFmt.locale = Locale(identifier: "en_US")
+            dateFmt.dateFormat = "MMMM yyyy"
+        } else {
+            dateFmt.locale = Locale(identifier: "zh-CN")
+            dateFmt.dateFormat = "yyyy年M月 编印于 VoxFrame 话影"
+        }
+        let printLine = (isEn ? "Compiled \(dateFmt.string(from: Date())) with VoxFrame" : dateFmt.string(from: Date())) as NSString
         let printAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 11) ?? UIFont.systemFont(ofSize: 11),
             .foregroundColor: secondaryInk
@@ -305,7 +327,8 @@ enum MemoirBookPDFGenerator {
     }
 
     private static func drawForewordPage(foreword: String, authorName: String, cgContext: CGContext) {
-        let heading = "卷 首 语" as NSString
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
+        let heading = (isEn ? "FOREWORD" : "卷 首 语") as NSString
         let hAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Semibold", size: 22) ?? UIFont.boldSystemFont(ofSize: 22),
             .foregroundColor: primaryInk
@@ -329,8 +352,8 @@ enum MemoirBookPDFGenerator {
         var y: CGFloat = 200
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 12
-        style.firstLineHeadIndent = 30
-        style.alignment = .justified
+        style.firstLineHeadIndent = foreword.containsCJK ? 30 : 0
+        style.alignment = foreword.containsCJK ? .justified : .left
         let pAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 15) ?? UIFont.systemFont(ofSize: 15),
             .foregroundColor: primaryInk,
@@ -349,7 +372,7 @@ enum MemoirBookPDFGenerator {
             y += ceil(box.height) + 22
         }
 
-        let sign = "—— 谨献给「\(authorName)」与挚爱家人" as NSString
+        let sign = (isEn ? "— Dedicated to \(authorName) and loved ones" : "—— 谨献给「\(authorName)」与挚爱家人") as NSString
         let signAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Medium", size: 13) ?? UIFont.systemFont(ofSize: 13, weight: .medium),
             .foregroundColor: secondaryInk
@@ -364,7 +387,8 @@ enum MemoirBookPDFGenerator {
         startNewPage: () -> Void,
         cgContext: CGContext
     ) {
-        let heading = "目  录" as NSString
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
+        let heading = (isEn ? "CONTENTS" : "目  录") as NSString
         let hAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Semibold", size: 22) ?? UIFont.boldSystemFont(ofSize: 22),
             .foregroundColor: primaryInk
@@ -381,7 +405,7 @@ enum MemoirBookPDFGenerator {
                 y = marginTop + 20
             }
             let numLabel = cIdx < chineseNumerals.count ? chineseNumerals[cIdx] : "\(cIdx + 1)"
-            let eraHeader = "第 \(numLabel) 辑 · \(chapter.eraTitle)" as NSString
+            let eraHeader = (isEn ? "CHAPTER \(cIdx + 1) · \(chapter.eraTitle)" : "第 \(numLabel) 辑 · \(chapter.eraTitle)") as NSString
             let eraAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Semibold", size: 14) ?? UIFont.boldSystemFont(ofSize: 14),
                 .foregroundColor: accentColor
@@ -477,11 +501,20 @@ enum MemoirBookPDFGenerator {
         y += ceil(titleBox.height) + 8
 
         // Time, Location, People & Original Voice Badge
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         var metaParts: [String] = []
         if !entry.shootingTime.isEmpty { metaParts.append(entry.shootingTime) }
         if !entry.location.isEmpty { metaParts.append(entry.location) }
-        if !entry.peopleTags.isEmpty { metaParts.append("人物：\(entry.peopleTags.prefix(4).joined(separator: "、"))") }
-        if !entry.availableVoiceClips.isEmpty { metaParts.append("含 \(entry.availableVoiceClips.count) 段原声珍藏") }
+        if !entry.peopleTags.isEmpty {
+            metaParts.append(isEn
+                             ? "People: \(entry.peopleTags.prefix(4).joined(separator: ", "))"
+                             : "人物：\(entry.peopleTags.prefix(4).joined(separator: "、"))")
+        }
+        if !entry.availableVoiceClips.isEmpty {
+            metaParts.append(isEn
+                             ? "\(entry.availableVoiceClips.count) voice clip(s)"
+                             : "含 \(entry.availableVoiceClips.count) 段原声珍藏")
+        }
 
         if !metaParts.isEmpty {
             let metaNS = metaParts.joined(separator: "  ·  ") as NSString
@@ -503,7 +536,12 @@ enum MemoirBookPDFGenerator {
                 .filter(\.isNamed)
                 .sorted { $0.midX < $1.midX }
                 .map(\.personName)
-            let caption = named.isEmpty ? "珍藏影像" : "出镜亲友（从左至右）：\(named.joined(separator: "、"))"
+            let caption = named.isEmpty
+                ? LBg("珍藏影像", "Keepsake Photo")
+                : LBg(
+                    "出镜亲友（从左至右）：\(named.joined(separator: "、"))",
+                    "Featured (left to right): \(named.joined(separator: ", "))"
+                )
             return (OldPhotoEnhancerService.normalizeOrientation(img, maxDimension: 1400), caption)
         }
 
@@ -520,10 +558,11 @@ enum MemoirBookPDFGenerator {
         }
 
         // Body paragraphs
+        let hasCJKBody = entry.paragraphs.joined().containsCJK
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 8
-        style.firstLineHeadIndent = 26
-        style.alignment = .justified
+        style.firstLineHeadIndent = hasCJKBody ? 26 : 0
+        style.alignment = hasCJKBody ? .justified : .left
         let bodyAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 13.5) ?? UIFont.systemFont(ofSize: 13.5),
             .foregroundColor: primaryInk,
@@ -608,7 +647,7 @@ enum MemoirBookPDFGenerator {
         innerPath.stroke()
 
         if let pageNumber {
-            let label = "— 第 \(pageNumber) 页 —" as NSString
+            let label = LBg("— 第 \(pageNumber) 页 —", "— Page \(pageNumber) —") as NSString
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Regular", size: 9.5) ?? UIFont.systemFont(ofSize: 9.5),
                 .foregroundColor: secondaryInk.withAlphaComponent(0.75)
@@ -681,7 +720,10 @@ enum MemoirBookPDFGenerator {
         cgContext.addLine(to: CGPoint(x: pageWidth - marginX, y: y))
         cgContext.strokePath()
 
-        let text = "《\(authorName)的岁月回忆录》  ·  VoxFrame 话影 整理珍藏" as NSString
+        let text = LBg(
+            "《\(authorName)的岁月回忆录》  ·  VoxFrame 话影 整理珍藏",
+            "\"\(authorName)'s Life Memoirs\"  ·  Curated with VoxFrame"
+        ) as NSString
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 10.5) ?? UIFont.systemFont(ofSize: 10.5),
             .foregroundColor: secondaryInk

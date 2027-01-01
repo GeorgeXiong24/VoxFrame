@@ -214,7 +214,7 @@ actor OfflineNeuralTTSEngine {
         didAttemptMatchaLoad = true
 
         guard let paths = Self.resolvedMatchaPaths() else {
-            lastMatchaError = "未找到 Matcha 离线语音模型文件"
+            lastMatchaError = LBg("未找到 Matcha 离线语音模型文件", "Matcha offline TTS model files not found")
             return nil
         }
 
@@ -244,7 +244,7 @@ actor OfflineNeuralTTSEngine {
 
         let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
         guard wrapper.tts != nil else {
-            lastMatchaError = "Matcha 离线语音模型初始化失败"
+            lastMatchaError = LBg("Matcha 离线语音模型初始化失败", "Failed to initialize Matcha offline TTS model")
             return nil
         }
 
@@ -263,7 +263,7 @@ actor OfflineNeuralTTSEngine {
         didAttemptKokoroLoad = true
 
         guard let paths = Self.resolvedKokoroPaths() else {
-            lastKokoroError = "未找到 Kokoro 多音色模型文件"
+            lastKokoroError = LBg("未找到 Kokoro 多音色模型文件", "Kokoro multi-voice model files not found")
             return nil
         }
 
@@ -293,7 +293,7 @@ actor OfflineNeuralTTSEngine {
 
         let wrapper = SherpaOnnxOfflineTtsWrapper(config: &ttsConfig)
         guard wrapper.tts != nil else {
-            lastKokoroError = "Kokoro 多音色模型初始化失败"
+            lastKokoroError = LBg("Kokoro 多音色模型初始化失败", "Failed to initialize Kokoro multi-voice model")
             return nil
         }
 

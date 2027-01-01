@@ -166,6 +166,9 @@ struct OriginalVoicePlayerBar: View {
         let total = Int(clips.reduce(0) { $0 + max(1.0, $1.durationSeconds) }.rounded())
         let mins = total / 60
         let secs = total % 60
+        if AppLanguageSettings.shared.isEnglish {
+            return mins > 0 ? "\(mins)m \(secs)s" : "\(secs)s"
+        }
         return mins > 0 ? "\(mins)分\(secs)秒" : "\(secs)秒"
     }
 
@@ -194,20 +197,29 @@ struct OriginalVoicePlayerBar: View {
                         }
                     }
                     .buttonStyle(ScalePressButtonStyle())
-                    .accessibilityLabel(player.isPlaying ? "停止播放长辈原声" : "播放长辈真实原声回忆")
+                    .accessibilityLabel(player.isPlaying
+                                        ? L("停止播放长辈原声", "Stop original voice playback")
+                                        : L("播放长辈真实原声回忆", "Play original voice recording"))
 
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Image(systemName: "waveform.circle.fill")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(AppTheme.accent)
-                            Text("岁月原声 · 听我亲口讲")
+                            Text(L("岁月原声 · 听我亲口讲", "Original Voice · Hear My Story"))
                                 .font(.system(size: fontSettings.scaled(16.5), weight: .bold, design: .rounded))
                                 .foregroundStyle(AppTheme.primaryText)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text("保留了您当时讲述的 \(validClips.count) 段真实原声（共约 \(totalDurationText)）")
+                        Text(L(
+                            "保留了您当时讲述的 \(validClips.count) 段真实原声（共约 \(totalDurationText)）",
+                            validClips.count == 1
+                                ? "1 original voice clip preserved (approx. \(totalDurationText))"
+                                : "\(validClips.count) original voice clips preserved (approx. \(totalDurationText))"
+                        ))
                             .font(.system(size: fontSettings.scaled(13)))
                             .foregroundStyle(AppTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer(minLength: 4)
@@ -253,7 +265,10 @@ struct OriginalVoicePlayerBar: View {
                                     HStack(spacing: 5) {
                                         Image(systemName: isCurrent ? "speaker.wave.2.fill" : "play.circle")
                                             .font(.system(size: 12.5, weight: .semibold))
-                                        Text("第 \(idx + 1) 段 · \(Int(max(1, clip.durationSeconds.rounded())))秒")
+                                        Text(L(
+                                            "第 \(idx + 1) 段 · \(Int(max(1, clip.durationSeconds.rounded())))秒",
+                                            "Clip \(idx + 1) · \(Int(max(1, clip.durationSeconds.rounded())))s"
+                                        ))
                                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                                     }
                                     .foregroundStyle(isCurrent ? .white : AppTheme.accent)
@@ -272,6 +287,7 @@ struct OriginalVoicePlayerBar: View {
                 }
             }
             .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(red: 0.996, green: 0.968, blue: 0.938))
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(

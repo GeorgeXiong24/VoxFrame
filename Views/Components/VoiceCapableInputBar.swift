@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// PreferenceKey to measure the input box frame in a parent coordinate space (for orb condensation & flight).
 struct InputBoxFramePreferenceKey: PreferenceKey {
@@ -18,8 +20,8 @@ struct InputBoxFramePreferenceKey: PreferenceKey {
 /// Simultaneously preserves the elder's real `.m4a` voice clip for the keepsake memoir & WeChat video postcard.
 struct VoiceCapableInputBar: View {
     @Binding var text: String
-    var placeholderFocused: String = "说点什么，聊聊这张照片..."
-    var placeholderIdle: String = "按住说话，或点右侧免按畅聊"
+    var placeholderFocused: String? = nil
+    var placeholderIdle: String? = nil
     var isDisabled: Bool = false
     var showHandsFreeButton: Bool = true
     var captureOriginalAudio: Bool = true
@@ -41,7 +43,8 @@ struct VoiceCapableInputBar: View {
     @State private var isVoiceCancelling: Bool = false
     @State private var holdActivationTask: Task<Void, Never>? = nil
     @State private var voiceStartTask: Task<Void, Never>? = nil
-    @State private var gestureCancelledByHorizontalDrag: Bool = false
+    @State private var gestureCancelledByDrag: Bool = false
+    @State private var recordStartHaptic = UIImpactFeedbackGenerator(style: .medium)
     @FocusState private var isInputFocused: Bool
 
     private let cancelGradient = LinearGradient(
@@ -52,6 +55,14 @@ struct VoiceCapableInputBar: View {
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
+
+    private var resolvedPlaceholderFocused: String {
+        placeholderFocused ?? L("说点什么，聊聊这张照片...", "Share a thought about this photo...")
+    }
+
+    private var resolvedPlaceholderIdle: String {
+        placeholderIdle ?? L("按住说话，或点右侧免按畅聊", "Hold to speak, or tap Talk")
+    }
 
     private var hasTypedText: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -96,30 +107,38 @@ struct VoiceCapableInputBar: View {
                 }
             }
         }
-        // Unified zero-gap touch overlay ONLY over the text area when keyboard is closed & not in hands-free mode
-        // Leaves the right-side Hands-Free Mic button (or Send button) completely unobstructed!
+        // Unified zero-latency UIKit touch overlay ONLY over the text area when keyboard is closed & not in hands-free mode.
+        // Uses a direct UIGestureRecognizer (touchesBegan at 0ms) to bypass UIScrollView.delaysContentTouches,
+        // bottom-edge system gesture delays, and SwiftUI DragGesture disambiguation lag!
+        // Leaves the right-side Hands-Free Mic button (or Send button) completely unobstructed.
         .overlay(alignment: .leading) {
             if !isInputFocused && !isDisabled && !isHandsFreeMode {
                 let trailingClearance: CGFloat = {
-                    if isVoiceRecording { return 0 }
                     if hasTypedText { return 58 }
-                    if showHandsFreeButton { return 64 }
+                    if showHandsFreeButton { return AppLanguageSettings.shared.isEnglish ? 88 : 74 }
                     return 0
                 }()
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(Color.clear)
-                    .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .padding(.trailing, trailingClearance)
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                            .onChanged { value in
-                                handleUnifiedTouchChanged(value)
-                            }
-                            .onEnded { value in
-                                handleUnifiedTouchEnded(value)
-                            }
-                    )
+                HoldToSpeakTouchPad(
+                    isRecordingLocked: isVoiceRecording && !isHandsFreeMode,
+                    onTouchDown: { startPoint in
+                        handleTouchDown(at: startPoint)
+                    },
+                    onTouchMoved: { startPoint, currentPoint in
+                        handleTouchMoved(from: startPoint, to: currentPoint)
+                    },
+                    onTouchEnded: { startPoint, currentPoint, wasCancelled in
+                        handleTouchEnded(from: startPoint, to: currentPoint, wasCancelled: wasCancelled)
+                    }
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .padding(.trailing, trailingClearance)
             }
+        }
+        .onAppear {
+            speechService.warmUpIfPermitted()
+        }
+        .onChange(of: AppLanguageSettings.shared.language) { _, _ in
+            speechService.warmUpIfPermitted()
         }
         .onChange(of: focusTrigger) { _, newValue in
             if newValue > 0 && !isDisabled {
@@ -159,7 +178,7 @@ struct VoiceCapableInputBar: View {
             TextField(
                 "",
                 text: $text,
-                prompt: Text(isInputFocused ? placeholderFocused : placeholderIdle)
+                prompt: Text(isInputFocused ? resolvedPlaceholderFocused : resolvedPlaceholderIdle)
                     .foregroundStyle(Color.gray.opacity(0.82))
             )
             .focused($isInputFocused)
@@ -187,7 +206,7 @@ struct VoiceCapableInputBar: View {
                 }
                 .buttonStyle(.plain)
                 .transition(.scale.combined(with: .opacity))
-                .accessibilityLabel("收起键盘")
+                .accessibilityLabel(L("收起键盘", "Hide keyboard"))
             }
 
             if hasTypedText && !isDisabled {
@@ -203,7 +222,7 @@ struct VoiceCapableInputBar: View {
                         .clipShape(Circle())
                 }
                 .transition(.scale.combined(with: .opacity))
-                .accessibilityLabel("发送消息")
+                .accessibilityLabel(L("发送消息", "Send message"))
             } else if showHandsFreeButton && !isInputFocused && !isDisabled {
                 // One-tap Hands-Free Voice Button ("免按畅聊") — no thumb holding required!
                 Button {
@@ -213,8 +232,9 @@ struct VoiceCapableInputBar: View {
                     HStack(spacing: 4) {
                         Image(systemName: "mic.fill")
                             .font(.system(size: 15, weight: .bold))
-                        Text("畅聊")
+                        Text(L("畅聊", "Talk"))
                             .font(.system(size: 14.5, weight: .bold, design: .rounded))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
@@ -224,7 +244,8 @@ struct VoiceCapableInputBar: View {
                     .shadow(color: AppTheme.accent.opacity(0.24), radius: 5, y: 2)
                 }
                 .buttonStyle(ScalePressButtonStyle())
-                .accessibilityLabel("点一下免按畅聊，无需一直按住说话")
+                .fixedSize(horizontal: true, vertical: false)
+                .accessibilityLabel(L("点一下免按畅聊，无需一直按住说话", "Tap for hands-free voice chat"))
             }
         }
         .padding(.leading, 18)
@@ -258,9 +279,11 @@ struct VoiceCapableInputBar: View {
             }
 
             if isVoiceCancelling {
-                Text("松开取消")
-                    .font(.system(size: 18, weight: .bold))
+                Text(L("松开取消", "Release to cancel"))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             } else {
                 VoiceWaveformCapsuleView(audioLevel: speechService.audioLevel)
                     .frame(height: 26)
@@ -268,9 +291,11 @@ struct VoiceCapableInputBar: View {
 
             Spacer(minLength: 4)
 
-            Text(isVoiceCancelling ? "取消区域" : "松开结束")
-                .font(.system(size: 16, weight: .semibold))
+            Text(isVoiceCancelling ? L("取消区域", "Cancel") : L("松开结束", "Release"))
+                .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1)
+                .fixedSize()
         }
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
@@ -290,17 +315,19 @@ struct VoiceCapableInputBar: View {
                 HStack(spacing: 4) {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .bold))
-                    Text("取消")
-                        .font(.system(size: 15.5, weight: .semibold))
+                    Text(L("取消", "Cancel"))
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 13)
+                .padding(.horizontal, 12)
                 .frame(height: 40)
                 .background(Color.white.opacity(0.20))
                 .clipShape(Capsule())
             }
             .buttonStyle(ScalePressButtonStyle())
-            .accessibilityLabel("取消畅聊录音")
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel(L("取消畅聊录音", "Cancel voice recording"))
 
             HStack(spacing: 8) {
                 VoiceWaveformCapsuleView(audioLevel: speechService.audioLevel)
@@ -318,11 +345,12 @@ struct VoiceCapableInputBar: View {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 16, weight: .bold))
-                    Text("说完了")
-                        .font(.system(size: 16.5, weight: .bold, design: .rounded))
+                    Text(L("说完了", "Done"))
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .lineLimit(1)
                 }
                 .foregroundStyle(AppTheme.accent)
-                .padding(.horizontal, 15)
+                .padding(.horizontal, 14)
                 .frame(height: 42)
                 .background(Color.white)
                 .clipShape(Capsule())
@@ -331,7 +359,8 @@ struct VoiceCapableInputBar: View {
                 .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: speechService.isSilencePauseSuggested)
             }
             .buttonStyle(ScalePressButtonStyle())
-            .accessibilityLabel("我说完了，核对并发送")
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel(L("我说完了，核对并发送", "Finished speaking, review and send"))
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity)
@@ -356,8 +385,8 @@ struct VoiceCapableInputBar: View {
 
                         Text(liveText.isEmpty
                              ? (isHandsFreeMode
-                                ? "已开启免按畅聊，放轻松慢慢讲，说完点「说完了」..."
-                                : "正在听您说，说完松手可核对发送...")
+                                ? L("已开启免按畅聊，放轻松慢慢讲，说完点「说完了」...", "Hands-free mode is on. Speak at your own pace, then tap Done...")
+                                : L("正在听您说，说完松手可核对发送...", "Listening... Release when done to review & send..."))
                              : liveText)
                             .font(.system(size: 19, weight: liveText.isEmpty ? .regular : .medium))
                             .foregroundStyle(liveText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
@@ -370,8 +399,9 @@ struct VoiceCapableInputBar: View {
                         HStack(spacing: 5) {
                             Image(systemName: "hand.point.down.fill")
                                 .font(.system(size: 12.5, weight: .semibold))
-                            Text("讲完了就点右下角「说完了」，想接着说也可以继续讲哦")
+                            Text(L("讲完了就点右下角「说完了」，想接着说也可以继续讲哦", "Tap Done when finished, or keep speaking anytime"))
                                 .font(.system(size: 13.5, weight: .semibold))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .foregroundStyle(AppTheme.accent)
                         .padding(.top, 2)
@@ -393,10 +423,12 @@ struct VoiceCapableInputBar: View {
                 HStack(spacing: 6) {
                     Image(systemName: isVoiceCancelling ? "xmark.circle.fill" : "arrow.up")
                         .font(.system(size: 15, weight: .semibold))
-                    Text(isVoiceCancelling ? "松开取消语音输入" : "上滑可取消输入 · 想解放双手可点右侧「畅聊」")
-                        .font(.system(size: 14.5, weight: .semibold))
+                    Text(isVoiceCancelling
+                         ? L("松开取消语音输入", "Release to cancel voice input")
+                         : L("上滑可取消输入 · 想解放双手可点右侧「畅聊」", "Slide up to cancel · Or tap Talk for hands-free"))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.80)
                 }
                 .foregroundStyle(isVoiceCancelling ? Color(red: 0.86, green: 0.22, blue: 0.20) : AppTheme.secondaryText)
                 .padding(.horizontal, 14)
@@ -408,12 +440,34 @@ struct VoiceCapableInputBar: View {
         }
     }
 
-    // MARK: - Unified Zero-Gap Tap vs Hold Gesture
+    // MARK: - Unified Zero-Latency Tap vs Hold Gesture
 
-    private func handleUnifiedTouchChanged(_ value: DragGesture.Value) {
-        if isVoiceRecording {
-            let globalDeltaY = value.location.y - value.startLocation.y
-            let shouldCancel = globalDeltaY < -64
+    private func handleTouchDown(at startPoint: CGPoint) {
+        guard !isVoiceRecording else { return }
+        // Pre-warm Taptic Engine immediately on finger down so recording haptic fires with 0ms hardware lag
+        recordStartHaptic.prepare()
+        isTouchPressing = true
+        gestureCancelledByDrag = false
+
+        holdActivationTask?.cancel()
+        holdActivationTask = Task {
+            // Brief 95ms window distinguishes a deliberate tap (to open keyboard) from hold-to-speak
+            try? await Task.sleep(nanoseconds: 95_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                if isTouchPressing && !isVoiceRecording && !gestureCancelledByDrag {
+                    beginVoiceRecording(handsFree: false)
+                }
+            }
+        }
+    }
+
+    private func handleTouchMoved(from startPoint: CGPoint, to currentPoint: CGPoint) {
+        let dx = currentPoint.x - startPoint.x
+        let dy = currentPoint.y - startPoint.y
+
+        if isVoiceRecording && !isHandsFreeMode {
+            let shouldCancel = dy < -64
             if shouldCancel != isVoiceCancelling {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.easeInOut(duration: 0.16)) {
@@ -423,41 +477,30 @@ struct VoiceCapableInputBar: View {
             return
         }
 
-        if !isTouchPressing && !gestureCancelledByHorizontalDrag {
-            isTouchPressing = true
-            gestureCancelledByHorizontalDrag = false
-
-            holdActivationTask?.cancel()
-            holdActivationTask = Task {
-                try? await Task.sleep(nanoseconds: 130_000_000)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    if isTouchPressing && !isVoiceRecording && !gestureCancelledByHorizontalDrag {
-                        beginVoiceRecording(handsFree: false)
-                    }
-                }
+        // Before hold recording activates: allow horizontal sidebar swipe or deliberate vertical ScrollView scroll
+        if !isVoiceRecording && !gestureCancelledByDrag {
+            let isHorizontalSwipe = abs(dx) > 16 && abs(dx) > abs(dy) * 1.1
+            let isVerticalScroll = abs(dy) > 20
+            if isHorizontalSwipe || isVerticalScroll {
+                gestureCancelledByDrag = true
+                isTouchPressing = false
+                holdActivationTask?.cancel()
+                holdActivationTask = nil
             }
-        }
-
-        if !isVoiceRecording && abs(value.translation.width) > 18 && abs(value.translation.width) > abs(value.translation.height) * 1.1 {
-            gestureCancelledByHorizontalDrag = true
-            isTouchPressing = false
-            holdActivationTask?.cancel()
-            holdActivationTask = nil
         }
     }
 
-    private func handleUnifiedTouchEnded(_ value: DragGesture.Value) {
+    private func handleTouchEnded(from startPoint: CGPoint, to currentPoint: CGPoint, wasCancelled: Bool) {
         holdActivationTask?.cancel()
         holdActivationTask = nil
-        let wasCancelledBySwipe = gestureCancelledByHorizontalDrag
-        gestureCancelledByHorizontalDrag = false
+        let wasCancelledBySwipe = gestureCancelledByDrag || wasCancelled
+        gestureCancelledByDrag = false
         isTouchPressing = false
 
         if isVoiceRecording && !isHandsFreeMode {
             finishVoiceRecording()
         } else if !wasCancelledBySwipe && !isVoiceRecording {
-            let movedDistance = hypot(value.translation.width, value.translation.height)
+            let movedDistance = hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y)
             if movedDistance < 16 {
                 isInputFocused = true
             }
@@ -475,7 +518,7 @@ struct VoiceCapableInputBar: View {
     }
 
     private func beginVoiceRecording(handsFree: Bool) {
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        recordStartHaptic.impactOccurred()
         withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
             isVoiceRecording = true
             isHandsFreeMode = handsFree
@@ -548,10 +591,128 @@ struct VoiceCapableInputBar: View {
                     if let tempURL = capture.tempAudioURL {
                         try? FileManager.default.removeItem(at: tempURL)
                     }
-                    onToastMessage?(speechService.errorMessage ?? "没听清您说什么，可以再说一次哦")
+                    onToastMessage?(speechService.errorMessage ?? L("没听清您说什么，可以再说一次哦", "Didn't catch that. Please try speaking again."))
                 }
             }
         }
+    }
+}
+
+// MARK: - Zero-Latency UIKit Touch Pad (Instant touchesBegan even inside ScrollView or near bottom edge)
+
+private struct HoldToSpeakTouchPad: UIViewRepresentable {
+    var isRecordingLocked: Bool
+    var onTouchDown: (CGPoint) -> Void
+    var onTouchMoved: (CGPoint, CGPoint) -> Void
+    var onTouchEnded: (CGPoint, CGPoint, Bool) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isMultipleTouchEnabled = false
+
+        let recognizer = ImmediateHoldGestureRecognizer()
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = context.coordinator
+
+        context.coordinator.recognizer = recognizer
+        syncCallbacks(recognizer: recognizer)
+        view.addGestureRecognizer(recognizer)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        guard let recognizer = context.coordinator.recognizer else { return }
+        syncCallbacks(recognizer: recognizer)
+        recognizer.setRecordingLocked(isRecordingLocked)
+    }
+
+    private func syncCallbacks(recognizer: ImmediateHoldGestureRecognizer) {
+        recognizer.onTouchDown = onTouchDown
+        recognizer.onTouchMoved = onTouchMoved
+        recognizer.onTouchEnded = onTouchEnded
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var recognizer: ImmediateHoldGestureRecognizer?
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // Allow sidebar swipe & ScrollView scrolling before hold-to-speak locks in;
+            // once recording is active, own the touch exclusively so sliding up to cancel never scrolls.
+            guard let holdRecognizer = gestureRecognizer as? ImmediateHoldGestureRecognizer else {
+                return true
+            }
+            return !holdRecognizer.isRecordingLocked
+        }
+    }
+}
+
+private final class ImmediateHoldGestureRecognizer: UIGestureRecognizer {
+    private(set) var isRecordingLocked: Bool = false
+    private var activeTouch: UITouch?
+    private var startGlobalPoint: CGPoint = .zero
+
+    var onTouchDown: ((CGPoint) -> Void)?
+    var onTouchMoved: ((CGPoint, CGPoint) -> Void)?
+    var onTouchEnded: ((CGPoint, CGPoint, Bool) -> Void)?
+
+    func setRecordingLocked(_ locked: Bool) {
+        isRecordingLocked = locked
+        if locked && activeTouch != nil && state == .possible {
+            state = .began
+        }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        let point = touch.location(in: nil)
+        startGlobalPoint = point
+        onTouchDown?(point)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let point = touch.location(in: nil)
+        onTouchMoved?(startGlobalPoint, point)
+        if isRecordingLocked && state == .began {
+            state = .changed
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesEnded(touches, with: event)
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let point = touch.location(in: nil)
+        activeTouch = nil
+        onTouchEnded?(startGlobalPoint, point, false)
+        state = (state == .began || state == .changed) ? .ended : .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesCancelled(touches, with: event)
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let point = touch.location(in: nil)
+        activeTouch = nil
+        onTouchEnded?(startGlobalPoint, point, true)
+        state = (state == .began || state == .changed) ? .cancelled : .failed
+    }
+
+    override func reset() {
+        super.reset()
+        activeTouch = nil
+        isRecordingLocked = false
     }
 }
 

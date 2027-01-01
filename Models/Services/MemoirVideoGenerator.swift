@@ -11,11 +11,11 @@ enum MemoirVideoError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .writerSetupFailed:
-            return "视频画面渲染器启动失败，请重试一次哦。"
+            return LBg("视频画面渲染器启动失败，请重试一次哦。", "Video renderer couldn't start. Please try again.")
         case .audioMuxFailed:
-            return "合成语音音轨时遇到了一点小问题，请再试一次。"
+            return LBg("合成语音音轨时遇到了一点小问题，请再试一次。", "Couldn't combine the audio track. Please try again.")
         case .exportFailed(let reason):
-            return "导出回忆短视频失败：\(reason)"
+            return LBg("导出回忆短视频失败：\(reason)", "Failed to export memoir video: \(reason)")
         }
     }
 }
@@ -60,7 +60,7 @@ enum MemoirVideoGenerator {
         authorName: String,
         progressHandler: (@Sendable (Double, String) -> Void)? = nil
     ) async throws -> URL {
-        progressHandler?(0.06, "正在准备声音与字幕...")
+        progressHandler?(0.06, LBg("正在准备声音与字幕...", "Preparing audio & subtitles..."))
 
         // 1. Build audio segments (prefer authentic elder `.m4a` clips; fallback to local offline Matcha-TTS WAV)
         let audioSegments = await prepareAudioSegments(for: entry)
@@ -95,9 +95,10 @@ enum MemoirVideoGenerator {
             }
         } else {
             // Ultra-safe silent slideshow fallback if neither voice clips nor offline TTS are available
-            let fallbackLines = splitIntoShortLines(entry.paragraphs.joined(separator: "。"))
+            let joined = entry.paragraphs.joined(separator: LBg("。", ". "))
+            let fallbackLines = splitIntoShortLines(joined)
             for line in fallbackLines.prefix(12) {
-                let dur = max(2.6, min(4.8, Double(line.count) * 0.18))
+                let dur = max(2.6, min(4.8, Double(line.count) * (line.containsCJK ? 0.18 : 0.08)))
                 cues.append(SubtitleCue(startTime: cursor, endTime: cursor + dur, text: line))
                 cursor += dur + 0.3
             }
@@ -111,7 +112,7 @@ enum MemoirVideoGenerator {
             .appendingPathComponent("vox_vid_raw_\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: tempVideoURL) }
 
-        progressHandler?(0.22, "正在绘制暖纸拍立得画面...")
+        progressHandler?(0.22, LBg("正在绘制暖纸拍立得画面...", "Rendering keepsake frames..."))
         try await renderVideoFrames(
             entry: entry,
             authorName: authorName,
@@ -122,11 +123,11 @@ enum MemoirVideoGenerator {
             progressHandler: progressHandler
         )
 
-        // 4. Mux rendered video + stitched audio track into final WeChat-compatible `.mp4`
+        // 4. Mux rendered video + stitched audio track into final compatible `.mp4`
         let finalURL = LocalMemoirStore.makeVideoURL(for: entry.title, diaryID: entry.id)
         try? FileManager.default.removeItem(at: finalURL)
 
-        progressHandler?(0.88, "正在合成微信高清有声短视频...")
+        progressHandler?(0.88, LBg("正在合成微信高清有声短视频...", "Combining audio & video..."))
         if audioInserts.isEmpty {
             try FileManager.default.copyItem(at: tempVideoURL, to: finalURL)
         } else {
@@ -138,7 +139,7 @@ enum MemoirVideoGenerator {
             )
         }
 
-        progressHandler?(1.0, "回忆短视频已生成！")
+        progressHandler?(1.0, LBg("回忆短视频已生成！", "Memoir video ready!"))
         return finalURL
     }
 
@@ -164,8 +165,9 @@ enum MemoirVideoGenerator {
             }
         }
 
-        // Typed-only diary fallback: synthesize locally via bundled offline Sherpa-ONNX Matcha-TTS (0 cloud calls!)
-        guard OfflineNeuralTTSEngine.areModelFilesBundled else { return [] }
+        // Typed-only diary fallback: synthesize locally via bundled offline Sherpa-ONNX Matcha-TTS (Chinese)
+        let joinedBody = entry.paragraphs.joined(separator: "\n")
+        guard OfflineNeuralTTSEngine.areModelFilesBundled && joinedBody.containsCJK else { return [] }
 
         let (preset, speed, silenceScale) = await MainActor.run {
             let tts = TextToSpeechService.shared
@@ -323,7 +325,8 @@ enum MemoirVideoGenerator {
 
                 if frameIndex % 12 == 0 {
                     let pct = 0.22 + (Double(frameIndex) / Double(totalFrames)) * 0.64
-                    progressHandler?(pct, "正在绘制回忆短视频画面 (\(Int(Double(frameIndex) / Double(totalFrames) * 100))%)...")
+                    let percentInt = Int(Double(frameIndex) / Double(totalFrames) * 100)
+                    progressHandler?(pct, LBg("正在绘制回忆短视频画面 (\(percentInt)%)...", "Rendering memoir video (\(percentInt)%)..."))
                 }
             }
 
@@ -335,7 +338,7 @@ enum MemoirVideoGenerator {
             }
 
             if writer.status != .completed {
-                throw MemoirVideoError.exportFailed(writer.error?.localizedDescription ?? "编码未完成")
+                throw MemoirVideoError.exportFailed(writer.error?.localizedDescription ?? LBg("编码未完成", "Encoding did not complete"))
             }
         }.value
     }
@@ -396,7 +399,10 @@ enum MemoirVideoGenerator {
             cg.restoreGState()
 
             // 3. Eyebrow label
-            let eyebrow = (hasOriginalVoice ? "✦  VoxFrame 话影  ·  长辈原声珍藏  ✦" : "✦  VoxFrame 话影  ·  光阴回忆明信片  ✦") as NSString
+            let isEn = AppLanguageSettings.currentLanguage.isEnglish
+            let eyebrow = (hasOriginalVoice
+                           ? (isEn ? "✦  VoxFrame  ·  Original Voice Keepsake  ✦" : "✦  VoxFrame 话影  ·  长辈原声珍藏  ✦")
+                           : (isEn ? "✦  VoxFrame  ·  Memory Video Postcard  ✦" : "✦  VoxFrame 话影  ·  光阴回忆明信片  ✦")) as NSString
             let eyebrowAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Medium", size: 20) ?? UIFont.systemFont(ofSize: 20, weight: .medium),
                 .foregroundColor: accentColor.withAlphaComponent(0.88)
@@ -421,7 +427,7 @@ enum MemoirVideoGenerator {
             if !shootingTime.isEmpty { parts.append(shootingTime) }
             if !location.isEmpty { parts.append(location) }
             if !peopleTags.isEmpty {
-                parts.append(peopleTags.prefix(3).joined(separator: "、"))
+                parts.append(peopleTags.prefix(3).joined(separator: isEn ? ", " : "、"))
             }
             if !parts.isEmpty {
                 let metaText = parts.joined(separator: "  ·  ") as NSString
@@ -443,7 +449,7 @@ enum MemoirVideoGenerator {
             }
 
             // 6. Footer Keepsake Signature & Terracotta Seal
-            let footerText = "「\(authorName)」的珍藏光阴  ·  VoxFrame 话影" as NSString
+            let footerText = (isEn ? "\(authorName)'s Cherished Moments  ·  VoxFrame" : "「\(authorName)」的珍藏光阴  ·  VoxFrame 话影") as NSString
             let footerAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Regular", size: 20) ?? UIFont.systemFont(ofSize: 20),
                 .foregroundColor: secondaryInk.withAlphaComponent(0.85)
@@ -461,7 +467,7 @@ enum MemoirVideoGenerator {
             accentColor.setFill()
             sealPath.fill()
 
-            let sealChar = "忆" as NSString
+            let sealChar = (isEn ? "M" : "忆") as NSString
             let sealAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Semibold", size: 19) ?? UIFont.boldSystemFont(ofSize: 19),
                 .foregroundColor: UIColor.white
@@ -535,7 +541,9 @@ enum MemoirVideoGenerator {
             ctx.restoreGState()
 
             // Photo index label on bottom Polaroid mat
-            let cap = (photos.count > 1 ? "珍藏影像 · 0\(currentIdx + 1) / 0\(photos.count)" : "珍藏影像") as NSString
+            let cap = (photos.count > 1
+                       ? LBg("珍藏影像 · 0\(currentIdx + 1) / 0\(photos.count)", "Keepsake Photo · 0\(currentIdx + 1) / 0\(photos.count)")
+                       : LBg("珍藏影像", "Keepsake Photo")) as NSString
             let capAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Regular", size: 19) ?? UIFont.systemFont(ofSize: 19),
                 .foregroundColor: secondaryInk.withAlphaComponent(0.85)
@@ -553,7 +561,7 @@ enum MemoirVideoGenerator {
             ctx.fill(photoInnerRect)
             ctx.restoreGState()
 
-            let quoteMark = "“ 岁月留声 ”" as NSString
+            let quoteMark = LBg("“ 岁月留声 ”", "“ Voices Through Time ”") as NSString
             let qAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Semibold", size: 40) ?? UIFont.boldSystemFont(ofSize: 40),
                 .foregroundColor: accentColor.withAlphaComponent(0.75)
@@ -581,7 +589,9 @@ enum MemoirVideoGenerator {
             paraStyle.lineSpacing = 10
             paraStyle.lineBreakMode = .byTruncatingTail
 
-            let fontSize: CGFloat = cue.text.count > 26 ? 31 : 35
+            let fontSize: CGFloat = cue.text.containsCJK
+                ? (cue.text.count > 26 ? 31 : 35)
+                : (cue.text.count > 44 ? 26 : 30)
             let subAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Semibold", size: fontSize) ?? UIFont.boldSystemFont(ofSize: fontSize),
                 .foregroundColor: primaryInk,
@@ -684,7 +694,7 @@ enum MemoirVideoGenerator {
         await exportSession.export()
 
         if exportSession.status != .completed {
-            throw MemoirVideoError.exportFailed(exportSession.error?.localizedDescription ?? "音频合成失败")
+            throw MemoirVideoError.exportFailed(exportSession.error?.localizedDescription ?? LBg("音频合成失败", "Audio muxing failed"))
         }
     }
 
@@ -695,7 +705,7 @@ enum MemoirVideoGenerator {
         startTime: Double,
         duration: Double
     ) -> [SubtitleCue] {
-        let lines = splitIntoShortLines(text, maxChars: 28)
+        let lines = splitIntoShortLines(text, maxChars: text.containsCJK ? 28 : 54)
         guard !lines.isEmpty else { return [] }
         let totalChars = max(1, lines.reduce(0) { $0 + $1.count })
         var cursor = startTime
@@ -715,6 +725,29 @@ enum MemoirVideoGenerator {
             .replacingOccurrences(of: "\r", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return [] }
+
+        // For English / non-CJK text, split cleanly on sentence boundaries and spaces (never mid-word)
+        if !clean.containsCJK {
+            let limit = max(maxChars, 48)
+            let words = clean.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+            var lines: [String] = []
+            var current = ""
+            for word in words {
+                let candidate = current.isEmpty ? word : "\(current) \(word)"
+                if candidate.count > limit && !current.isEmpty {
+                    lines.append(current)
+                    current = word
+                } else {
+                    current = candidate
+                }
+                if let last = current.last, ".!?;".contains(last), current.count >= limit / 2 {
+                    lines.append(current)
+                    current = ""
+                }
+            }
+            if !current.isEmpty { lines.append(current) }
+            return lines
+        }
 
         let hardBreaks: Set<Character> = ["。", "！", "？", "；", "\n", "!", "?", ";"]
         let softBreaks: Set<Character> = ["，", "、", ",", "："]

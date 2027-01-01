@@ -97,7 +97,7 @@ struct ZoomableFullScreenPhotoOverlay: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 18, weight: .semibold))
-                                Text("返回")
+                                Text(L("返回", "Back"))
                                     .font(.system(size: 18, weight: .semibold))
                             }
                             .foregroundStyle(.white)
@@ -115,7 +115,7 @@ struct ZoomableFullScreenPhotoOverlay: View {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 zoomResetToken += 1
                             } label: {
-                                Text("还原大小")
+                                Text(L("还原大小", "Reset"))
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 15)
@@ -145,13 +145,17 @@ struct ZoomableFullScreenPhotoOverlay: View {
                 Spacer()
 
                 if !isZoomed {
-                    Text(hasMultiplePhotos ? "左右滑动切换照片 · 双指捏合放大 · 轻点返回" : "双指捏合可放大查看细节 · 轻点空白处返回")
+                    Text(hasMultiplePhotos
+                         ? L("左右滑动切换照片 · 双指捏合放大 · 轻点返回", "Swipe to browse · Pinch to zoom · Tap to close")
+                         : L("双指捏合可放大查看细节 · 轻点空白处返回", "Pinch to zoom · Tap anywhere to close"))
                         .font(.system(size: 14.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.84))
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(Color.white.opacity(0.14))
                         .clipShape(Capsule())
+                        .padding(.horizontal, 16)
                         .padding(.bottom, 18)
                         .allowsHitTesting(false)
                         .transition(.opacity)

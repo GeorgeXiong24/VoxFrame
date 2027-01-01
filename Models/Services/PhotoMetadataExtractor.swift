@@ -19,29 +19,36 @@ struct PhotoMetadata: Codable, Equatable {
     }
 
     var conciseDescription: String {
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         var parts: [String] = []
         if let date = captureDateText, !date.isEmpty {
-            parts.append("拍摄时间约 \(date)")
+            parts.append(isEn ? "Taken around \(date)" : "拍摄时间约 \(date)")
         } else if let clue = ocrDateClue, !clue.isEmpty {
-            parts.append("相纸印记线索：\(clue)")
+            parts.append(isEn ? "Print date stamp: \(clue)" : "相纸印记线索：\(clue)")
         }
         if let loc = locationText, !loc.isEmpty {
-            parts.append("拍摄地点约 \(loc)")
+            parts.append(isEn ? "Near \(loc)" : "拍摄地点约 \(loc)")
         }
-        return parts.isEmpty ? "未能读取到拍摄时间和地点" : parts.joined(separator: "，")
+        if parts.isEmpty {
+            return isEn ? "No capture date or location found" : "未能读取到拍摄时间和地点"
+        }
+        return parts.joined(separator: isEn ? " · " : "，")
     }
 
     static func combinedSummary(from list: [PhotoMetadata]) -> String {
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         let valid = list.filter { $0.hasAnyInfo }
         guard !valid.isEmpty else {
-            return "未从照片文件中读取到拍摄时间和拍摄地点，请亲切地询问用户。"
+            return isEn
+                ? "No capture time or location metadata was found in the photo; kindly ask the user."
+                : "未从照片文件中读取到拍摄时间和拍摄地点，请亲切地询问用户。"
         }
         if valid.count == 1 {
             return valid[0].conciseDescription
         }
         return valid.enumerated()
-            .map { "第\($0.offset + 1)张：\($0.element.conciseDescription)" }
-            .joined(separator: "；")
+            .map { isEn ? "Photo \($0.offset + 1): \($0.element.conciseDescription)" : "第\($0.offset + 1)张：\($0.element.conciseDescription)" }
+            .joined(separator: isEn ? "; " : "；")
     }
 }
 
@@ -58,6 +65,13 @@ enum PhotoMetadataExtractor {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh-CN")
         f.dateFormat = "yyyy年M月d日 HH:mm"
+        return f
+    }()
+
+    private static let englishDisplayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "MMM d, yyyy HH:mm"
         return f
     }()
 
@@ -114,7 +128,8 @@ enum PhotoMetadataExtractor {
         var metadata = PhotoMetadata()
         metadata.assetIdentifier = assetIdentifier
         if let capturedDate {
-            metadata.captureDateText = chineseDisplayFormatter.string(from: capturedDate)
+            let formatter = AppLanguageSettings.currentLanguage.isEnglish ? englishDisplayFormatter : chineseDisplayFormatter
+            metadata.captureDateText = formatter.string(from: capturedDate)
         }
 
         if let coordinate {
@@ -129,31 +144,46 @@ enum PhotoMetadataExtractor {
     private static func reverseGeocode(coordinate: CLLocationCoordinate2D) async -> String? {
         let location = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let geocoder = CLGeocoder()
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         do {
             let placemarks = try await geocoder.reverseGeocodeLocation(
                 location,
-                preferredLocale: Locale(identifier: "zh-CN")
+                preferredLocale: Locale(identifier: isEn ? "en-US" : "zh-CN")
             )
             guard let place = placemarks.first else { return nil }
 
             var components: [String] = []
-            if let admin = place.administrativeArea, !admin.isEmpty {
-                components.append(admin)
-            }
-            if let city = place.locality, !city.isEmpty, city != place.administrativeArea {
-                components.append(city)
-            }
-            if let subLocality = place.subLocality, !subLocality.isEmpty {
-                components.append(subLocality)
-            }
-            if let poi = place.areasOfInterest?.first ?? place.name,
-               !poi.isEmpty,
-               !components.contains(poi) {
-                components.append(poi)
-            }
+            if isEn {
+                if let poi = place.areasOfInterest?.first ?? place.name, !poi.isEmpty {
+                    components.append(poi)
+                }
+                if let city = place.locality, !city.isEmpty, !components.contains(city) {
+                    components.append(city)
+                }
+                if let admin = place.administrativeArea, !admin.isEmpty, !components.contains(admin) {
+                    components.append(admin)
+                }
+                let joined = components.joined(separator: ", ")
+                return joined.isEmpty ? nil : joined
+            } else {
+                if let admin = place.administrativeArea, !admin.isEmpty {
+                    components.append(admin)
+                }
+                if let city = place.locality, !city.isEmpty, city != place.administrativeArea {
+                    components.append(city)
+                }
+                if let subLocality = place.subLocality, !subLocality.isEmpty {
+                    components.append(subLocality)
+                }
+                if let poi = place.areasOfInterest?.first ?? place.name,
+                   !poi.isEmpty,
+                   !components.contains(poi) {
+                    components.append(poi)
+                }
 
-            let joined = components.joined()
-            return joined.isEmpty ? nil : joined
+                let joined = components.joined()
+                return joined.isEmpty ? nil : joined
+            }
         } catch {
             return nil
         }

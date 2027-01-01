@@ -13,16 +13,16 @@ enum AIServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingAPIKey:
-            return "还没有配置好 AI 密钥，请先检查本地配置文件。"
+            return LBg("还没有配置好 AI 密钥，请先检查本地配置文件。", "AI API key is not configured yet. Please check your local config.")
         case .invalidResponse, .emptyContent, .invalidJSON:
-            return "我刚才走神了一小下，点一下按钮我再帮您想一次哦。"
+            return LBg("我刚才走神了一小下，点一下按钮我再帮您想一次哦。", "I lost my train of thought for a second. Tap to try again!")
         case .httpError(let code, _):
             if code == 401 || code == 403 {
-                return "AI 连接凭证似乎过期了，请联系家人检查一下密钥配置。"
+                return LBg("AI 连接凭证似乎过期了，请联系家人检查一下密钥配置。", "The AI API credentials may have expired. Please check your key configuration.")
             } else if code == 429 {
-                return "现在聊天的人有点多，请稍等几秒钟再试一次哦。"
+                return LBg("现在聊天的人有点多，请稍等几秒钟再试一次哦。", "Things are a little busy right now. Please wait a few seconds and try again.")
             }
-            return "网络稍微有点慢，请稍后再试一次哦。"
+            return LBg("网络稍微有点慢，请稍后再试一次哦。", "The network is a bit slow right now. Please try again shortly.")
         }
     }
 }
@@ -130,8 +130,8 @@ final class CommandCodeAIService {
             [
                 "type": "text",
                 "text": images.count == 1
-                    ? "我刚上传了这张照片，请帮我看看细节，先核对或问问拍摄时间和地点吧。"
-                    : "我刚上传了这 \(images.count) 张照片，请帮我看看细节，先核对或问问拍摄时间和地点吧。"
+                    ? LBg("我刚上传了这张照片，请帮我看看细节，先核对或问问拍摄时间和地点吧。", "I just uploaded this photo. Take a look and ask me a warm question about the time, place, or story behind it.")
+                    : LBg("我刚上传了这 \(images.count) 张照片，请帮我看看细节，先核对或问问拍摄时间和地点吧。", "I just uploaded these \(images.count) photos. Take a look and ask me a warm question about the time, place, or story behind them.")
             ]
         ]
 
@@ -181,7 +181,7 @@ final class CommandCodeAIService {
         // Include photo context once at the beginning of conversation if photos exist
         if !photos.isEmpty {
             var photoBlocks: [[String: Any]] = [
-                ["type": "text", "text": "以下是本次对话围绕的照片（供你回顾画面细节）："]
+                ["type": "text", "text": LBg("以下是本次对话围绕的照片（供你回顾画面细节）：", "Here are the photos we are talking about (for visual reference):")]
             ]
             for image in photos.prefix(3) {
                 if let dataURL = Self.encodeImageForAPI(image, maxDimension: 768, quality: 0.65) {
@@ -216,7 +216,8 @@ final class CommandCodeAIService {
         userName: String,
         faceTagsSummary: String = ""
     ) async throws -> GeneratedDiaryPayload {
-        let todayText = Self.chineseDateFormatter.string(from: Date())
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
+        let todayText = (isEn ? Self.englishDateFormatter : Self.chineseDateFormatter).string(from: Date())
         let systemPrompt = AISkills.diaryGenerationPrompt(
             userName: userName,
             knownMemory: knownMemory,
@@ -227,12 +228,12 @@ final class CommandCodeAIService {
 
         let transcript = messages
             .filter { $0.role == .user || $0.role == .assistant }
-            .map { ($0.role == .user ? "\(userName)：" : "陪伴助手：") + $0.text }
+            .map { ($0.role == .user ? "\(userName): " : LBg("陪伴助手：", "Companion: ")) + $0.text }
             .joined(separator: "\n")
 
         let apiMessages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt],
-            ["role": "user", "content": "以下是本次完整聊天记录，请据此生成日记 JSON：\n\n\(transcript)"]
+            ["role": "user", "content": LBg("以下是本次完整聊天记录，请据此生成日记 JSON：\n\n\(transcript)", "Here is the complete conversation transcript. Please generate the diary JSON:\n\n\(transcript)")]
         ]
 
         let rawContent = try await sendChatCompletion(messages: apiMessages)
@@ -257,7 +258,7 @@ final class CommandCodeAIService {
 
         let apiMessages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt],
-            ["role": "user", "content": "我的修改要求是：\(instruction)"]
+            ["role": "user", "content": LBg("我的修改要求是：\(instruction)", "My requested changes: \(instruction)")]
         ]
 
         let rawContent = try await sendChatCompletion(messages: apiMessages)
@@ -287,7 +288,7 @@ final class CommandCodeAIService {
 
         let apiMessages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt],
-            ["role": "user", "content": "请检查刚才这段语音识别文字，用温柔口吻向我核对或提问，直接返回 JSON。"]
+            ["role": "user", "content": LBg("请检查刚才这段语音识别文字，用温柔口吻向我核对或提问，直接返回 JSON。", "Please review the speech transcript above and ask a gentle check-in question. Return JSON only.")]
         ]
 
         let rawContent = try await sendChatCompletion(messages: apiMessages)
@@ -315,7 +316,7 @@ final class CommandCodeAIService {
 
         let apiMessages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt],
-            ["role": "user", "content": "请帮我把这段语音文字按要求修改准确，直接返回 JSON。"]
+            ["role": "user", "content": LBg("请帮我把这段语音文字按要求修改准确，直接返回 JSON。", "Please update the transcript accurately based on my correction. Return JSON only.")]
         ]
 
         let rawContent = try await sendChatCompletion(messages: apiMessages)
@@ -340,7 +341,7 @@ final class CommandCodeAIService {
         )
         let apiMessages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt],
-            ["role": "user", "content": "请为这本回忆册撰写一段温暖朴素的卷首序言。"]
+            ["role": "user", "content": LBg("请为这本回忆册撰写一段温暖朴素的卷首序言。", "Please write a warm, heartfelt foreword for this keepsake memoir book.")]
         ]
         let rawContent = try await sendChatCompletion(messages: apiMessages)
         return rawContent
@@ -396,6 +397,13 @@ final class CommandCodeAIService {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh-CN")
         f.dateFormat = "yyyy年M月d日"
+        return f
+    }()
+
+    private static let englishDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "MMMM d, yyyy"
         return f
     }()
 
@@ -461,7 +469,11 @@ final class CommandCodeAIService {
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
         return AIChatReply(
-            displayText: displayText.isEmpty ? (shouldGenerateDiary ? "好嘞，我这就把您的回忆整理成日记，马上就好～" : raw) : displayText,
+            displayText: displayText.isEmpty
+                ? (shouldGenerateDiary
+                   ? LBg("好嘞，我这就把您的回忆整理成日记，马上就好～", "Sure thing! I'll put your memories together into a diary right away.")
+                   : raw)
+                : displayText,
             extractedMemory: patch,
             shouldGenerateDiary: shouldGenerateDiary
         )

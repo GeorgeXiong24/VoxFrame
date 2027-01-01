@@ -34,12 +34,14 @@ struct SidebarDrawerView: View {
                             .padding(.top, 14)
                             .padding(.bottom, 20)
 
-                        HStack {
-                            Text("历史对话")
+                        HStack(spacing: 8) {
+                            Text(L("历史对话", "Chat History"))
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(AppTheme.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
 
-                            Spacer()
+                            Spacer(minLength: 4)
 
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -49,16 +51,18 @@ struct SidebarDrawerView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "plus")
                                         .font(.system(size: 13.5, weight: .semibold))
-                                    Text("新对话")
-                                        .font(.system(size: 15.5, weight: .semibold))
+                                    Text(L("新对话", "New Chat"))
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .lineLimit(1)
                                 }
                                 .foregroundStyle(AppTheme.accent)
-                                .padding(.horizontal, 13)
+                                .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .background(AppTheme.accentSoftFill)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
+                            .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 18)
                         .padding(.bottom, 12)
@@ -69,7 +73,7 @@ struct SidebarDrawerView: View {
                                 Image(systemName: "clock.arrow.circlepath")
                                     .font(.system(size: 32, weight: .light))
                                     .foregroundStyle(AppTheme.secondaryText.opacity(0.42))
-                                Text("暂无历史对话")
+                                Text(L("暂无历史对话", "No chat history yet"))
                                     .font(.system(size: 17))
                                     .foregroundStyle(AppTheme.secondaryText.opacity(0.75))
                                 Spacer()
@@ -133,27 +137,30 @@ struct SidebarDrawerView: View {
         .sheet(item: $sharedFileItem) { item in
             ShareSheetView(items: [item.url])
         }
-        .alert("删除历史对话", isPresented: Binding(
+        .alert(L("删除历史对话", "Delete Conversation"), isPresented: Binding(
             get: { pendingDeleteItem != nil },
             set: { if !$0 { pendingDeleteItem = nil } }
         )) {
-            Button("取消", role: .cancel) {
+            Button(L("取消", "Cancel"), role: .cancel) {
                 pendingDeleteItem = nil
             }
-            Button("删除", role: .destructive) {
+            Button(L("删除", "Delete"), role: .destructive) {
                 if let item = pendingDeleteItem {
                     appState.deleteSession(id: item.id)
                 }
                 pendingDeleteItem = nil
             }
         } message: {
-            Text("确定要删除「\(pendingDeleteItem?.title ?? "")」这条历史对话吗？删除后无法恢复。")
+            Text(L(
+                "确定要删除「\(pendingDeleteItem?.title ?? "")」这条历史对话吗？删除后无法恢复。",
+                "Delete \"\(pendingDeleteItem?.title ?? "")\"? This action cannot be undone."
+            ))
         }
-        .alert("导出提示", isPresented: Binding(
+        .alert(L("导出提示", "Export Notice"), isPresented: Binding(
             get: { exportErrorMessage != nil },
             set: { if !$0 { exportErrorMessage = nil } }
         )) {
-            Button("好的", role: .cancel) { exportErrorMessage = nil }
+            Button(L("好的", "OK"), role: .cancel) { exportErrorMessage = nil }
         } message: {
             Text(exportErrorMessage ?? "")
         }
@@ -178,12 +185,23 @@ struct SidebarDrawerView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("我的日记")
-                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text(L("我的日记", "My Diaries"))
+                        .font(.system(size: fontSettings.scaled(20, maxScale: 1.35), weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
-                    Text(appState.diaries.isEmpty ? "珍藏整理好的回忆" : "共 \(appState.diaries.count) 篇回忆日记")
-                        .font(.system(size: 13.5))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                    Text(
+                        appState.diaries.isEmpty
+                            ? L("珍藏整理好的回忆", "Keep your cherished stories")
+                            : L(
+                                "共 \(appState.diaries.count) 篇回忆日记",
+                                appState.diaries.count == 1 ? "1 saved memory" : "\(appState.diaries.count) saved memories"
+                            )
+                    )
+                        .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.35)))
                         .foregroundStyle(AppTheme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                 }
 
                 Spacer()
@@ -222,6 +240,7 @@ struct SidebarDrawerView: View {
             Text(item.dateText)
                 .font(.system(size: fontSettings.scaled(14), weight: .medium, design: .rounded))
                 .foregroundStyle(isSelected ? AppTheme.accent : AppTheme.secondaryText)
+                .fixedSize()
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 14)
@@ -257,19 +276,19 @@ struct SidebarDrawerView: View {
                     } catch {
                         await MainActor.run {
                             exportErrorMessage = (error as? LocalizedError)?.errorDescription
-                                ?? "整理聊天记录时网络稍微慢了一点，请再试一次哦。"
+                                ?? L("整理聊天记录时网络稍微慢了一点，请再试一次哦。", "The network was a bit slow while exporting. Please try again.")
                         }
                     }
                 }
             } label: {
-                Label("转发（整理为 PDF 导出）", systemImage: "square.and.arrow.up")
+                Label(L("转发（整理为 PDF 导出）", "Share as PDF"), systemImage: "square.and.arrow.up")
             }
 
             Button(role: .destructive) {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 pendingDeleteItem = item
             } label: {
-                Label("删除这条记录", systemImage: "trash")
+                Label(L("删除这条记录", "Delete Conversation"), systemImage: "trash")
             }
         }
     }
@@ -307,10 +326,11 @@ struct SidebarDrawerView: View {
                                 .foregroundStyle(AppTheme.primaryText)
                                 .lineLimit(1)
 
-                            Text("\(appState.userProfile.gender.rawValue) · 编辑资料")
+                            Text(L("\(appState.userProfile.gender.displayName) · 编辑资料", "\(appState.userProfile.gender.displayName) · Edit Profile"))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(AppTheme.secondaryText)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.80)
                         }
 
                         Spacer(minLength: 4)
@@ -339,11 +359,14 @@ struct SidebarDrawerView: View {
                         Image(systemName: "gearshape.fill")
                             .font(.system(size: 21, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
-                        Text("设置")
+                        Text(L("设置", "Settings"))
                             .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
                     }
-                    .frame(width: 68, height: 70)
+                    .padding(.horizontal, 4)
+                    .frame(width: 72, height: 70)
                     .background(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .fill(AppTheme.cardSurface)
@@ -355,7 +378,7 @@ struct SidebarDrawerView: View {
                     )
                 }
                 .buttonStyle(ScalePressButtonStyle())
-                .accessibilityLabel("打开设置（文字大小与语音播报）")
+                .accessibilityLabel(L("打开设置（文字大小与语音播报）", "Open Settings (Language, Text Size & Voice)"))
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)

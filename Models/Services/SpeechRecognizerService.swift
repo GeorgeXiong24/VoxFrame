@@ -27,8 +27,18 @@ final class SpeechRecognizerService {
     /// Gently turns true in hands-free mode once the elder has spoken and paused silently for ~3.5s.
     var isSilencePauseSuggested: Bool = false
 
-    private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
-    private var audioEngine: AVAudioEngine?
+    private var cachedRecognizer: SFSpeechRecognizer?
+    private var cachedLocaleID: String?
+
+    private var speechRecognizer: SFSpeechRecognizer? {
+        let locale = AppLanguageSettings.shared.language.locale
+        if cachedLocaleID != locale.identifier || cachedRecognizer == nil {
+            cachedLocaleID = locale.identifier
+            cachedRecognizer = SFSpeechRecognizer(locale: locale)
+        }
+        return cachedRecognizer
+    }
+
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var didReceiveFinalResult: Bool = false
@@ -37,17 +47,214 @@ final class SpeechRecognizerService {
     /// Tracks whether `startRecording()` is currently mid-initialization (e.g. awaiting permission or audio route).
     private var isStarting: Bool = false
 
-    // Original voice recording state (thread-safe via dedicated serial queue, non-MainActor box)
-    private final class AudioFileBox: @unchecked Sendable {
-        var file: AVAudioFile?
+    private struct SendableRequestBox: @unchecked Sendable {
+        let request: SFSpeechAudioBufferRecognitionRequest
     }
-    private let audioFileQueue = DispatchQueue(label: "com.voxframe.voiceCaptureWriter", qos: .utility)
-    private let audioFileBox = AudioFileBox()
-    private var activeTempAudioURL: URL?
+
+    /// Dedicated off-main-thread runtime for blocking AVAudioSession / AVAudioEngine setup & teardown,
+    /// keeping the UI thread 100% responsive (zero animation freeze when hold-to-speak activates).
+    private final class AudioCaptureRuntime: @unchecked Sendable {
+        private let engineQueue = DispatchQueue(label: "com.voxframe.audioEngine", qos: .userInteractive)
+        private let fileQueue = DispatchQueue(label: "com.voxframe.voiceCaptureWriter", qos: .utility)
+        private var audioEngine: AVAudioEngine?
+        private var audioFile: AVAudioFile?
+        private var activeTempAudioURL: URL?
+
+        func startCapture(
+            requestBox: SendableRequestBox,
+            captureOriginalAudio: Bool,
+            onAmplitude: @escaping @Sendable (CGFloat) -> Void
+        ) async throws -> Bool {
+            try await withCheckedThrowingContinuation { continuation in
+                engineQueue.async {
+                    do {
+                        let started = try self.startCaptureSync(
+                            request: requestBox.request,
+                            captureOriginalAudio: captureOriginalAudio,
+                            onAmplitude: onAmplitude
+                        )
+                        continuation.resume(returning: started)
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }
+
+        private func startCaptureSync(
+            request: SFSpeechAudioBufferRecognitionRequest,
+            captureOriginalAudio: Bool,
+            onAmplitude: @escaping @Sendable (CGFloat) -> Void
+        ) throws -> Bool {
+            teardownEngineSync(discardAudioFile: true)
+
+            let audioSession = AVAudioSession.sharedInstance()
+            do {
+                try audioSession.setCategory(
+                    .playAndRecord,
+                    mode: .measurement,
+                    options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
+                )
+            } catch {
+                try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
+            }
+            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+
+            let engine = AVAudioEngine()
+            let inputNode = engine.inputNode
+            let hardwareFormat = inputNode.inputFormat(forBus: 0)
+            let outputFormat = inputNode.outputFormat(forBus: 0)
+
+            let recordingFormat: AVAudioFormat
+            if outputFormat.sampleRate > 0 && outputFormat.channelCount > 0 {
+                recordingFormat = outputFormat
+            } else if hardwareFormat.sampleRate > 0 && hardwareFormat.channelCount > 0 {
+                recordingFormat = hardwareFormat
+            } else {
+                return false
+            }
+
+            var fileForTap: AVAudioFile? = nil
+            var tempURL: URL? = nil
+            if captureOriginalAudio {
+                let candidateURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("vox_raw_\(UUID().uuidString).m4a")
+                let fileSettings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: recordingFormat.sampleRate,
+                    AVNumberOfChannelsKey: Int(recordingFormat.channelCount),
+                    AVEncoderBitRateKey: 48_000
+                ]
+                if let createdFile = try? AVAudioFile(
+                    forWriting: candidateURL,
+                    settings: fileSettings,
+                    commonFormat: recordingFormat.commonFormat,
+                    interleaved: recordingFormat.isInterleaved
+                ) {
+                    fileForTap = createdFile
+                    tempURL = candidateURL
+                }
+            }
+
+            self.audioEngine = engine
+            self.activeTempAudioURL = tempURL
+            self.fileQueue.sync {
+                self.audioFile = fileForTap
+            }
+
+            let writeQueue = self.fileQueue
+            let hasFile = (fileForTap != nil)
+            inputNode.removeTap(onBus: 0)
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak request, weak self] buffer, _ in
+                request?.append(buffer)
+
+                if hasFile,
+                   let self,
+                   let pcmCopy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) {
+                    pcmCopy.frameLength = buffer.frameLength
+                    if let srcFloat = buffer.floatChannelData, let dstFloat = pcmCopy.floatChannelData {
+                        let channels = Int(buffer.format.channelCount)
+                        let bytes = Int(buffer.frameLength) * MemoryLayout<Float>.size
+                        for ch in 0..<channels {
+                            memcpy(dstFloat[ch], srcFloat[ch], bytes)
+                        }
+                        writeQueue.async {
+                            try? self.audioFile?.write(from: pcmCopy)
+                        }
+                    }
+                }
+
+                if let channelData = buffer.floatChannelData?[0] {
+                    let frameLength = Int(buffer.frameLength)
+                    if frameLength > 0 {
+                        var sum: Float = 0
+                        let strideStep = max(1, frameLength / 64)
+                        var count = 0
+                        var i = 0
+                        while i < frameLength {
+                            let sample = channelData[i]
+                            sum += sample * sample
+                            count += 1
+                            i += strideStep
+                        }
+                        let rms = sqrt(sum / Float(max(count, 1)))
+                        let normalized = CGFloat(min(1.0, max(0.0, (rms - 0.008) / 0.14)))
+                        onAmplitude(normalized)
+                    }
+                }
+            }
+
+            engine.prepare()
+            try engine.start()
+            return true
+        }
+
+        func stopAndFlushCapturedFile() async -> URL? {
+            await withCheckedContinuation { continuation in
+                engineQueue.async {
+                    if let engine = self.audioEngine {
+                        if engine.isRunning {
+                            engine.stop()
+                        }
+                        engine.inputNode.removeTap(onBus: 0)
+                        engine.reset()
+                    }
+                    self.audioEngine = nil
+
+                    let capturedURL = self.activeTempAudioURL
+                    self.activeTempAudioURL = nil
+                    self.fileQueue.sync {
+                        self.audioFile = nil
+                    }
+                    continuation.resume(returning: capturedURL)
+                }
+            }
+        }
+
+        func cleanupAsync(deactivate: Bool, discardAudioFile: Bool) {
+            engineQueue.async {
+                self.teardownEngineSync(discardAudioFile: discardAudioFile)
+                if deactivate {
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                }
+            }
+        }
+
+        private func teardownEngineSync(discardAudioFile: Bool) {
+            if let engine = audioEngine {
+                if engine.isRunning {
+                    engine.stop()
+                }
+                engine.inputNode.removeTap(onBus: 0)
+                engine.reset()
+            }
+            audioEngine = nil
+
+            let urlToDiscard = discardAudioFile ? activeTempAudioURL : nil
+            if discardAudioFile {
+                activeTempAudioURL = nil
+            }
+            fileQueue.sync {
+                self.audioFile = nil
+            }
+            if let urlToDiscard {
+                try? FileManager.default.removeItem(at: urlToDiscard)
+            }
+        }
+    }
+
+    private let audioRuntime = AudioCaptureRuntime()
     private var recordingStartTime: Date?
     private var lastSpeechActivityTime: Date?
     private var hasDetectedSpeechActivity: Bool = false
     private var durationTimerTask: Task<Void, Never>?
+
+    /// Lazily warms the cached SFSpeechRecognizer XPC connection when permission is already granted
+    /// (never prompts for permissions or touches the microphone).
+    func warmUpIfPermitted() {
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
+        _ = speechRecognizer
+    }
 
     func startRecording(captureOriginalAudio: Bool = true) async -> Bool {
         sessionGeneration += 1
@@ -80,7 +287,7 @@ final class SpeechRecognizerService {
         }
 
         guard let speechRecognizer, speechRecognizer.isAvailable else {
-            errorMessage = "语音识别暂时不可用，请检查网络或直接打字输入哦。"
+            errorMessage = L("语音识别暂时不可用，请检查网络或直接打字输入哦。", "Speech recognition is unavailable right now. Please check your connection or type instead.")
             return false
         }
 
@@ -92,140 +299,21 @@ final class SpeechRecognizerService {
                 return false
             }
 
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            if #available(iOS 16.0, *) {
+                request.addsPunctuation = true
+            }
+            self.recognitionRequest = request
+            let requestBox = SendableRequestBox(request: request)
+
             do {
-                let started = try startEngineAndRecognition(
-                    speechRecognizer: speechRecognizer,
-                    generation: currentGen,
+                let started = try await audioRuntime.startCapture(
+                    requestBox: requestBox,
                     captureOriginalAudio: captureOriginalAudio
-                )
-                if started {
-                    return true
-                }
-            } catch {
-                teardownRecognitionOnly(discardAudioFile: true)
-                if attempt == 1 {
-                    errorMessage = "启动语音输入失败，请再试一次或直接打字哦。"
-                    cleanupAudioSession(deactivate: true, discardAudioFile: true)
-                    return false
-                }
-            }
-
-            try? await Task.sleep(nanoseconds: 90_000_000)
-        }
-
-        errorMessage = "麦克风暂时无法启动，请稍后再试。"
-        cleanupAudioSession(deactivate: true, discardAudioFile: true)
-        return false
-    }
-
-    private func startEngineAndRecognition(
-        speechRecognizer: SFSpeechRecognizer,
-        generation: Int,
-        captureOriginalAudio: Bool
-    ) throws -> Bool {
-        let audioSession = AVAudioSession.sharedInstance()
-
-        do {
-            try audioSession.setCategory(
-                .playAndRecord,
-                mode: .measurement,
-                options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
-            )
-        } catch {
-            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-        }
-        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let hardwareFormat = inputNode.inputFormat(forBus: 0)
-        let outputFormat = inputNode.outputFormat(forBus: 0)
-
-        let recordingFormat: AVAudioFormat
-        if outputFormat.sampleRate > 0 && outputFormat.channelCount > 0 {
-            recordingFormat = outputFormat
-        } else if hardwareFormat.sampleRate > 0 && hardwareFormat.channelCount > 0 {
-            recordingFormat = hardwareFormat
-        } else {
-            return false
-        }
-
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        if #available(iOS 16.0, *) {
-            request.addsPunctuation = true
-        }
-
-        // Prepare optional simultaneous `.m4a` AAC capture file on the same hardware tap
-        var fileForTap: AVAudioFile? = nil
-        var tempURL: URL? = nil
-        if captureOriginalAudio {
-            let candidateURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("vox_raw_\(UUID().uuidString).m4a")
-            let fileSettings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: recordingFormat.sampleRate,
-                AVNumberOfChannelsKey: Int(recordingFormat.channelCount),
-                AVEncoderBitRateKey: 48_000
-            ]
-            if let audioFile = try? AVAudioFile(
-                forWriting: candidateURL,
-                settings: fileSettings,
-                commonFormat: recordingFormat.commonFormat,
-                interleaved: recordingFormat.isInterleaved
-            ) {
-                fileForTap = audioFile
-                tempURL = candidateURL
-            }
-        }
-
-        self.audioEngine = engine
-        self.recognitionRequest = request
-        self.activeTempAudioURL = tempURL
-        let fileBox = self.audioFileBox
-        self.audioFileQueue.sync {
-            fileBox.file = fileForTap
-        }
-
-        let writeQueue = self.audioFileQueue
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak request, weak self] buffer, _ in
-            request?.append(buffer)
-
-            // Copy PCM buffer asynchronously to the `.m4a` writer queue so audio capture thread never stalls
-            if fileForTap != nil,
-               let pcmCopy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) {
-                pcmCopy.frameLength = buffer.frameLength
-                if let srcFloat = buffer.floatChannelData, let dstFloat = pcmCopy.floatChannelData {
-                    let channels = Int(buffer.format.channelCount)
-                    let bytes = Int(buffer.frameLength) * MemoryLayout<Float>.size
-                    for ch in 0..<channels {
-                        memcpy(dstFloat[ch], srcFloat[ch], bytes)
-                    }
-                    writeQueue.async {
-                        try? fileBox.file?.write(from: pcmCopy)
-                    }
-                }
-            }
-
-            // Compute lightweight RMS amplitude for natural waveform & pause awareness
-            if let channelData = buffer.floatChannelData?[0] {
-                let frameLength = Int(buffer.frameLength)
-                if frameLength > 0 {
-                    var sum: Float = 0
-                    let strideStep = max(1, frameLength / 64)
-                    var count = 0
-                    var i = 0
-                    while i < frameLength {
-                        let sample = channelData[i]
-                        sum += sample * sample
-                        count += 1
-                        i += strideStep
-                    }
-                    let rms = sqrt(sum / Float(max(count, 1)))
-                    let normalized = CGFloat(min(1.0, max(0.0, (rms - 0.008) / 0.14)))
+                ) { [weak self] normalized in
                     Task { @MainActor [weak self] in
-                        guard let self, self.sessionGeneration == generation, self.isRecording else { return }
+                        guard let self, self.sessionGeneration == currentGen, self.isRecording else { return }
                         self.audioLevel = self.audioLevel * 0.55 + normalized * 0.45
                         if normalized > 0.14 {
                             self.hasDetectedSpeechActivity = true
@@ -236,38 +324,59 @@ final class SpeechRecognizerService {
                         }
                     }
                 }
+
+                guard !Task.isCancelled, sessionGeneration == currentGen else {
+                    request.endAudio()
+                    if self.recognitionRequest === request {
+                        self.recognitionRequest = nil
+                    }
+                    audioRuntime.cleanupAsync(deactivate: true, discardAudioFile: true)
+                    return false
+                }
+
+                if started {
+                    isRecording = true
+                    recordingStartTime = Date()
+                    lastSpeechActivityTime = Date()
+                    startDurationAndPauseMonitor(generation: currentGen)
+
+                    recognitionTask = speechRecognizer.recognitionTask(with: request) { [weak self] result, error in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.sessionGeneration == currentGen else { return }
+                            if let result {
+                                let nextText = result.bestTranscription.formattedString
+                                if nextText != self.recognizedText && !nextText.isEmpty {
+                                    self.hasDetectedSpeechActivity = true
+                                    self.lastSpeechActivityTime = Date()
+                                    self.isSilencePauseSuggested = false
+                                }
+                                self.recognizedText = nextText
+                                if result.isFinal {
+                                    self.didReceiveFinalResult = true
+                                }
+                            }
+                            if error != nil {
+                                self.didReceiveFinalResult = true
+                            }
+                        }
+                    }
+                    return true
+                }
+            } catch {
+                teardownRecognitionOnly(discardAudioFile: true)
+                if attempt == 1 {
+                    errorMessage = L("启动语音输入失败，请再试一次或直接打字哦。", "Couldn't start voice input. Please try again or type instead.")
+                    cleanupAudioSession(deactivate: true, discardAudioFile: true)
+                    return false
+                }
             }
+
+            try? await Task.sleep(nanoseconds: 90_000_000)
         }
 
-        engine.prepare()
-        try engine.start()
-        isRecording = true
-        recordingStartTime = Date()
-        lastSpeechActivityTime = Date()
-        startDurationAndPauseMonitor(generation: generation)
-
-        recognitionTask = speechRecognizer.recognitionTask(with: request) { [weak self] result, error in
-            Task { @MainActor [weak self] in
-                guard let self, self.sessionGeneration == generation else { return }
-                if let result {
-                    let nextText = result.bestTranscription.formattedString
-                    if nextText != self.recognizedText && !nextText.isEmpty {
-                        self.hasDetectedSpeechActivity = true
-                        self.lastSpeechActivityTime = Date()
-                        self.isSilencePauseSuggested = false
-                    }
-                    self.recognizedText = nextText
-                    if result.isFinal {
-                        self.didReceiveFinalResult = true
-                    }
-                }
-                if error != nil {
-                    self.didReceiveFinalResult = true
-                }
-            }
-        }
-
-        return true
+        errorMessage = L("麦克风暂时无法启动，请稍后再试。", "Microphone couldn't start right now. Please try again shortly.")
+        cleanupAudioSession(deactivate: true, discardAudioFile: true)
+        return false
     }
 
     private func startDurationAndPauseMonitor(generation: Int) {
@@ -312,21 +421,9 @@ final class SpeechRecognizerService {
         audioLevel = 0.0
         isSilencePauseSuggested = false
 
-        if let engine = audioEngine {
-            if engine.isRunning {
-                engine.stop()
-            }
-            engine.inputNode.removeTap(onBus: 0)
-        }
+        // Stop AVAudioEngine & flush `.m4a` audio file cleanly off-main-thread
+        let capturedURL = await audioRuntime.stopAndFlushCapturedFile()
         recognitionRequest?.endAudio()
-
-        // Flush and finalize `.m4a` audio file cleanly on the writer queue
-        let capturedURL = activeTempAudioURL
-        activeTempAudioURL = nil
-        let boxToClose = self.audioFileBox
-        audioFileQueue.sync {
-            boxToClose.file = nil
-        }
 
         // Allow native recognizer a short window to flush the trailing syllable
         let deadline = Date().addingTimeInterval(0.32)
@@ -381,39 +478,23 @@ final class SpeechRecognizerService {
     }
 
     private func teardownRecognitionOnly(discardAudioFile: Bool) {
-        if let engine = audioEngine {
-            if engine.isRunning {
-                engine.stop()
-            }
-            engine.inputNode.removeTap(onBus: 0)
-            engine.reset()
-        }
-        audioEngine = nil
-
         recognitionRequest?.endAudio()
         recognitionRequest = nil
 
         recognitionTask?.cancel()
         recognitionTask = nil
 
-        let urlToDiscard = discardAudioFile ? activeTempAudioURL : nil
-        if discardAudioFile {
-            activeTempAudioURL = nil
-        }
-        let boxToClear = self.audioFileBox
-        audioFileQueue.sync {
-            boxToClear.file = nil
-        }
-        if let urlToDiscard {
-            try? FileManager.default.removeItem(at: urlToDiscard)
-        }
+        audioRuntime.cleanupAsync(deactivate: false, discardAudioFile: discardAudioFile)
     }
 
     private func cleanupAudioSession(deactivate: Bool, discardAudioFile: Bool) {
-        teardownRecognitionOnly(discardAudioFile: discardAudioFile)
-        if deactivate {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        }
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+
+        audioRuntime.cleanupAsync(deactivate: deactivate, discardAudioFile: discardAudioFile)
     }
 
     /// Checks permissions synchronously first to avoid async dispatch latency when already granted.
@@ -434,7 +515,7 @@ final class SpeechRecognizerService {
         }
 
         guard finalSpeechStatus == .authorized else {
-            errorMessage = "请在手机「设置」中开启语音识别权限，就能直接说话转文字啦。"
+            errorMessage = L("请在手机「设置」中开启语音识别权限，就能直接说话转文字啦。", "Please enable Speech Recognition in Settings to speak instead of typing.")
             return false
         }
 
@@ -449,7 +530,7 @@ final class SpeechRecognizerService {
         }
 
         guard micGranted else {
-            errorMessage = "请在手机「设置」中开启麦克风权限，方便您用说话代替打字。"
+            errorMessage = L("请在手机「设置」中开启麦克风权限，方便您用说话代替打字。", "Please enable Microphone access in Settings to speak instead of typing.")
             return false
         }
 

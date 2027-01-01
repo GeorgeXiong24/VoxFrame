@@ -16,19 +16,22 @@ struct ProfileSetupPopupView: View {
     @State private var selectedGender: UserGender = .female
     @State private var showNameWarning: Bool = false
     @State private var cardVisible: Bool = false
+    @State private var showLogoutConfirm: Bool = false
 
     @FocusState private var isNicknameFocused: Bool
 
     private var titleText: String {
-        mode == .onboarding ? "完善个人信息" : "个人信息"
+        mode == .onboarding ? L("完善个人信息", "Complete Your Profile") : L("个人信息", "Profile")
     }
 
     private var subtitleText: String {
-        mode == .onboarding ? "方便我以后亲切地称呼您" : "您可以随时修改头像、昵称或性别"
+        mode == .onboarding
+            ? L("方便我以后亲切地称呼您", "So I know what to call you warmly")
+            : L("您可以随时修改头像、昵称或性别", "Update your photo, name, or gender anytime")
     }
 
     private var primaryButtonText: String {
-        mode == .onboarding ? "开启回忆之旅" : "保存修改"
+        mode == .onboarding ? L("开启回忆之旅", "Start My Memoirs") : L("保存修改", "Save Changes")
     }
 
     var body: some View {
@@ -53,9 +56,11 @@ struct ProfileSetupPopupView: View {
                         Text(titleText)
                             .font(.system(size: 25, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(subtitleText)
                             .font(.system(size: 16))
                             .foregroundStyle(AppTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer()
@@ -70,10 +75,13 @@ struct ProfileSetupPopupView: View {
                             .background(AppTheme.background)
                             .clipShape(Circle())
                     }
-                    .accessibilityLabel("关闭")
+                    .accessibilityLabel(L("关闭", "Close"))
                 }
 
                 // Avatar Picker
+                let avatarPromptText = avatarImage == nil
+                    ? L("点击上传个人头像", "Tap to Upload Photo")
+                    : L("点击更换头像", "Tap to Change Photo")
                 PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
                     VStack(spacing: 10) {
                         ZStack(alignment: .bottomTrailing) {
@@ -116,7 +124,7 @@ struct ProfileSetupPopupView: View {
                                 .shadow(color: AppTheme.accent.opacity(0.28), radius: 5, y: 2)
                         }
 
-                        Text(avatarImage == nil ? "点击上传个人头像" : "点击更换头像")
+                        Text(avatarPromptText)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
                     }
@@ -137,14 +145,14 @@ struct ProfileSetupPopupView: View {
 
                 // Nickname Input (Explicit dark text + visible placeholder regardless of system Dark Mode)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("姓名 / 昵称")
+                    Text(L("姓名 / 昵称", "Name / Nickname"))
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(AppTheme.primaryText)
 
                     TextField(
                         "",
                         text: $nickname,
-                        prompt: Text("例如：王奶奶、张叔叔、小明")
+                        prompt: Text(L("例如：王奶奶、张叔叔、小明", "e.g., Grandma Rose, Uncle Tom"))
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
                     )
                     .focused($isNicknameFocused)
@@ -175,7 +183,7 @@ struct ProfileSetupPopupView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "keyboard.chevron.compact.down")
                                         .font(.system(size: 15, weight: .semibold))
-                                    Text("收起键盘")
+                                    Text(L("收起键盘", "Hide"))
                                         .font(.system(size: 15.5, weight: .semibold))
                                 }
                                 .foregroundStyle(AppTheme.accent)
@@ -189,16 +197,17 @@ struct ProfileSetupPopupView: View {
                     }
 
                     if showNameWarning {
-                        Text("请先填写您的姓名或昵称哦")
+                        Text(L("请先填写您的姓名或昵称哦", "Please enter your name or nickname first"))
                             .font(.system(size: 15))
                             .foregroundStyle(Color.red.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
                             .transition(.opacity)
                     }
                 }
 
                 // Gender Selection
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("性别")
+                    Text(L("性别", "Gender"))
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(AppTheme.primaryText)
 
@@ -211,13 +220,16 @@ struct ProfileSetupPopupView: View {
                                     selectedGender = gender
                                 }
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 5) {
                                     Image(systemName: gender.symbolName)
-                                        .font(.system(size: 17, weight: .medium))
-                                    Text(gender.rawValue)
-                                        .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                                        .font(.system(size: 16, weight: .medium))
+                                    Text(gender.displayName)
+                                        .font(.system(size: 17, weight: isSelected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
                                 }
                                 .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
+                                .padding(.horizontal, 6)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 52)
                                 .background(
@@ -240,48 +252,76 @@ struct ProfileSetupPopupView: View {
                     }
                 }
 
-                // Submit Button
-                Button {
-                    let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.isEmpty {
-                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            showNameWarning = true
-                        }
-                        isNicknameFocused = true
-                    } else {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        isNicknameFocused = false
-                        if mode == .onboarding {
-                            appState.completeProfileSetup(
-                                nickname: trimmed,
-                                gender: selectedGender,
-                                avatar: avatarImage
-                            )
-                        } else {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
-                                cardVisible = false
+                // Submit & Account Actions
+                VStack(spacing: 12) {
+                    Button {
+                        let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmed.isEmpty {
+                            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                showNameWarning = true
                             }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                                appState.updateUserProfile(
+                            isNicknameFocused = true
+                        } else {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            isNicknameFocused = false
+                            if mode == .onboarding {
+                                appState.completeProfileSetup(
                                     nickname: trimmed,
                                     gender: selectedGender,
                                     avatar: avatarImage
                                 )
+                            } else {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
+                                    cardVisible = false
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                                    appState.updateUserProfile(
+                                        nickname: trimmed,
+                                        gender: selectedGender,
+                                        avatar: avatarImage
+                                    )
+                                }
                             }
                         }
+                    } label: {
+                        Text(primaryButtonText)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 60)
+                            .background(AppTheme.accentGradient)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .shadow(color: AppTheme.accent.opacity(0.28), radius: 12, y: 6)
                     }
-                } label: {
-                    Text(primaryButtonText)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 60)
-                        .background(AppTheme.accentGradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .shadow(color: AppTheme.accent.opacity(0.28), radius: 12, y: 6)
+                    .buttonStyle(ScalePressButtonStyle())
+
+                    if mode == .editing {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            isNicknameFocused = false
+                            UIApplication.dismissKeyboard()
+                            showLogoutConfirm = true
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text(L("退出登录", "Sign Out"))
+                                    .font(.system(size: 17.5, weight: .semibold))
+                            }
+                            .foregroundStyle(Color(red: 0.80, green: 0.22, blue: 0.20))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(Color.red.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(Color.red.opacity(0.18), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                    }
                 }
-                .buttonStyle(ScalePressButtonStyle())
                 .padding(.top, 4)
             }
             .padding(24)
@@ -314,6 +354,23 @@ struct ProfileSetupPopupView: View {
             withAnimation(.spring(response: 0.46, dampingFraction: 0.80)) {
                 cardVisible = true
             }
+        }
+        .alert(L("确认退出登录", "Sign Out?"), isPresented: $showLogoutConfirm) {
+            Button(L("取消", "Cancel"), role: .cancel) {}
+            Button(L("退出登录", "Sign Out"), role: .destructive) {
+                isNicknameFocused = false
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    cardVisible = false
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                    appState.logout()
+                }
+            }
+        } message: {
+            Text(L(
+                "退出后将返回登录页面，您的回忆日记和历史对话仍会安全保存在本机，随时可以重新进入查看。",
+                "You will return to the sign-in screen. Your saved diaries and chat history remain safely stored on this device."
+            ))
         }
     }
 

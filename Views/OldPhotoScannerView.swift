@@ -249,9 +249,10 @@ struct OldPhotoScannerView: View {
                         ProgressView()
                             .scaleEffect(1.35)
                             .tint(AppTheme.accentLight)
-                        Text("正在自动裁边摆正老照片...")
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                        Text(L("正在自动裁边摆正老照片...", "Straightening & cropping photo..."))
+                            .font(.system(size: 17.5, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 26)
                     .padding(.vertical, 22)
@@ -292,28 +293,36 @@ struct OldPhotoScannerView: View {
                         .font(.system(size: 46, weight: .light))
                         .foregroundStyle(AppTheme.accentLight)
 
-                    Text(camera.authorizationDenied ? "请先允许使用相机" : "当前设备暂不支持实时相机")
+                    Text(camera.authorizationDenied
+                         ? L("请先允许使用相机", "Camera Access Needed")
+                         : L("当前设备暂不支持实时相机", "Live Camera Unavailable"))
                         .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
 
                     Text(camera.authorizationDenied
-                         ? "请在手机「设置 -> 隐私 -> 相机」中打开 VoxFrame 权限，就能翻拍桌面纸质老照片啦。"
-                         : "您可以直接从相册选一张拍好的老照片，我同样会自动帮您裁边摆正和褪色提亮！")
+                         ? L("请在手机「设置 -> 隐私 -> 相机」中打开 VoxFrame 权限，就能翻拍桌面纸质老照片啦。",
+                             "Enable Camera access for VoxFrame in Settings → Privacy → Camera to scan printed photos.")
+                         : L("您可以直接从相册选一张拍好的老照片，我同样会自动帮您裁边摆正和褪色提亮！",
+                             "Pick a photo of a print from your library and I'll auto-crop, straighten, and enhance it for you!"))
                         .font(.system(size: 16.5))
                         .foregroundStyle(.white.opacity(0.82))
                         .multilineTextAlignment(.center)
                         .lineSpacing(5)
                         .padding(.horizontal, 32)
 
+                    let pickPhotoAutoCropLabel = L("选一张照片体验自动裁边摆正", "Pick Photo to Auto-Crop")
                     PhotosPicker(selection: $fallbackPickerItem, matching: .images) {
                         HStack(spacing: 8) {
                             Image(systemName: "wand.and.stars")
                                 .font(.system(size: 18, weight: .semibold))
-                            Text("选一张照片体验自动裁边摆正")
-                                .font(.system(size: 18, weight: .bold))
+                            Text(pickPhotoAutoCropLabel)
+                                .font(.system(size: 17.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, 22)
                         .frame(height: 54)
                         .background(AppTheme.accentGradient)
                         .clipShape(Capsule())
@@ -371,7 +380,7 @@ struct OldPhotoScannerView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 16, weight: .bold))
-                            Text("返回")
+                            Text(L("返回", "Back"))
                                 .font(.system(size: 17, weight: .semibold))
                         }
                         .foregroundStyle(.white)
@@ -391,7 +400,7 @@ struct OldPhotoScannerView: View {
                             HStack(spacing: 5) {
                                 Image(systemName: camera.isFlashOn ? "bolt.fill" : "bolt.slash")
                                     .font(.system(size: 15, weight: .semibold))
-                                Text(camera.isFlashOn ? "补光开" : "补光关")
+                                Text(camera.isFlashOn ? L("补光开", "Flash On") : L("补光关", "Flash Off"))
                                     .font(.system(size: 15, weight: .semibold))
                             }
                             .foregroundStyle(camera.isFlashOn ? AppTheme.accentLight : .white)
@@ -411,13 +420,20 @@ struct OldPhotoScannerView: View {
                             Image(systemName: camera.detectedQuad != nil ? "checkmark.circle.fill" : "viewfinder")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(camera.detectedQuad != nil ? Color(red: 0.36, green: 0.88, blue: 0.56) : AppTheme.accentLight)
-                            Text(camera.detectedQuad != nil ? "已自动框住老照片，点下方大圆钮拍照" : "请把纸质老照片平放桌上对准画面")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                            Text(camera.detectedQuad != nil
+                                 ? L("已自动框住老照片，点下方大圆钮拍照", "Photo framed — tap the shutter button below")
+                                 : L("请把纸质老照片平放桌上对准画面", "Place the printed photo flat inside the frame"))
+                                .font(.system(size: 15.5, weight: .bold, design: .rounded))
                                 .foregroundStyle(.white)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text("如果灯光反光，稍微斜着拍也没关系，我会自动帮您拉平裁边")
+                        Text(L(
+                            "如果灯光反光，稍微斜着拍也没关系，我会自动帮您拉平裁边",
+                            "Tilt slightly to avoid glare — I'll flatten and crop it automatically"
+                        ))
                             .font(.system(size: 13.5))
                             .foregroundStyle(.white.opacity(0.86))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
@@ -456,7 +472,7 @@ struct OldPhotoScannerView: View {
                         .buttonStyle(ScalePressButtonStyle())
                         .disabled(camera.isCapturing || isProcessingCapture)
 
-                        Text("点击拍下老照片")
+                        Text(L("点击拍下老照片", "Tap to Capture Photo"))
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.92))
                     }
@@ -473,19 +489,23 @@ struct OldPhotoScannerView: View {
             AppTheme.background.ignoresSafeArea()
 
             VStack(spacing: 16) {
-                HStack {
-                    Text("翻拍效果确认")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                HStack(spacing: 8) {
+                    Text(L("翻拍效果确认", "Review Scan"))
+                        .font(.system(size: 21, weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer()
                     if result.didDetectRectangle {
-                        Label("已自动裁边摆正", systemImage: "checkmark.seal.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
+                        Label(L("已自动裁边摆正", "Auto-Cropped"), systemImage: "checkmark.seal.fill")
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color(red: 0.16, green: 0.58, blue: 0.34))
+                            .lineLimit(1)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Color(red: 0.91, green: 0.97, blue: 0.93))
                             .clipShape(Capsule())
+                            .fixedSize()
                     }
                 }
                 .padding(.horizontal, 20)
@@ -496,9 +516,10 @@ struct OldPhotoScannerView: View {
                         Image(systemName: "calendar.badge.clock")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
-                        Text("发现照片上的年代印记：\(clue)")
+                        Text(L("发现照片上的年代印记：\(clue)", "Date stamp found: \(clue)"))
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(AppTheme.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                     }
                     .padding(.horizontal, 14)
@@ -535,10 +556,13 @@ struct OldPhotoScannerView: View {
                         HStack(spacing: 6) {
                             Image(systemName: useEnhancedMode ? "sparkles" : "circle")
                                 .font(.system(size: 15, weight: .semibold))
-                            Text(useEnhancedMode ? "褪色清晰增强：开" : "褪色清晰增强：关")
+                            Text(useEnhancedMode ? L("褪色清晰增强：开", "Enhance: On") : L("褪色清晰增强：关", "Enhance: Off"))
                                 .font(.system(size: 15, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
                         .foregroundStyle(useEnhancedMode ? AppTheme.accent : AppTheme.secondaryText)
+                        .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity)
                         .frame(height: 46)
                         .background(useEnhancedMode ? AppTheme.accentSoftFill : AppTheme.cardSurface)
@@ -558,10 +582,13 @@ struct OldPhotoScannerView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: useCroppedMode ? "crop" : "arrow.uturn.backward")
                                     .font(.system(size: 15, weight: .semibold))
-                                Text(useCroppedMode ? "已裁边摆正" : "使用未裁原图")
+                                Text(useCroppedMode ? L("已裁边摆正", "Auto-Cropped") : L("使用未裁原图", "Original"))
                                     .font(.system(size: 15, weight: .semibold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                             }
                             .foregroundStyle(AppTheme.primaryText)
+                            .padding(.horizontal, 10)
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
                             .background(AppTheme.cardSurface)
@@ -583,9 +610,10 @@ struct OldPhotoScannerView: View {
                             processedResult = nil
                         }
                     } label: {
-                        Text("重拍一张")
-                            .font(.system(size: 18, weight: .semibold))
+                        Text(L("重拍一张", "Retake"))
+                            .font(.system(size: 17.5, weight: .semibold))
                             .foregroundStyle(AppTheme.primaryText)
+                            .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .frame(height: 54)
                             .background(AppTheme.surfaceMuted)
@@ -600,10 +628,13 @@ struct OldPhotoScannerView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 18, weight: .semibold))
-                            Text("用这张开始聊")
-                                .font(.system(size: 18, weight: .bold))
+                            Text(L("用这张开始聊", "Use Photo"))
+                                .font(.system(size: 17.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity)
                         .frame(height: 54)
                         .background(AppTheme.accentGradient)

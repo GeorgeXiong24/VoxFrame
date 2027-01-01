@@ -15,14 +15,15 @@ struct DiaryDetailView: View {
     @State private var toastMessage: String? = nil
     @State private var zoomedPhotoPreview: DiaryPhotoPreview? = nil
 
-    // On-device WeChat Video Postcard (.mp4) export state
+    // On-device Video Postcard (.mp4) export state
     @State private var isExportingVideo: Bool = false
     @State private var videoExportProgress: Double = 0.0
-    @State private var videoExportStatus: String = "正在制作微信有声回忆短视频..."
+    @State private var videoExportStatus: String = ""
     @State private var sharedVideoItem: ShareableFileItem? = nil
 
     private var tts: TextToSpeechService { TextToSpeechService.shared }
     private var fontSettings: AppFontSettings { AppFontSettings.shared }
+    private var languageSettings: AppLanguageSettings { AppLanguageSettings.shared }
 
     private var diary: DiaryEntry? {
         appState.diaries.first(where: { $0.id == diaryID })
@@ -43,21 +44,22 @@ struct DiaryDetailView: View {
 
                     VStack(spacing: 0) {
                         // MARK: - Refined Top Navigation Bar
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 tts.stop()
                                 dismissKeyboard()
                                 onBack()
                             } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "chevron.left")
-                                        .font(.system(size: 17, weight: .semibold))
-                                    Text("返回")
-                                        .font(.system(size: 17, weight: .semibold))
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text(L("返回", "Back"))
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .lineLimit(1)
                                 }
                                 .foregroundStyle(AppTheme.primaryText)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 12)
                                 .frame(height: 44)
                                 .background(AppTheme.cardSurface)
                                 .clipShape(Capsule())
@@ -66,8 +68,9 @@ struct DiaryDetailView: View {
                                 )
                             }
                             .buttonStyle(ScalePressButtonStyle())
+                            .fixedSize(horizontal: true, vertical: false)
 
-                            Spacer()
+                            Spacer(minLength: 2)
 
                             // Fast Pipelined Neural TTS read-aloud button
                             Button {
@@ -81,20 +84,25 @@ struct DiaryDetailView: View {
                                             .tint(AppTheme.accent)
                                     } else {
                                         Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
-                                            .font(.system(size: 14.5, weight: .semibold))
+                                            .font(.system(size: 14, weight: .semibold))
                                     }
-                                    Text(isLoadingVoice ? "准备" : (isSpeaking ? "停止" : "听日记"))
-                                        .font(.system(size: 14.5, weight: .semibold))
+                                    Text(isLoadingVoice
+                                         ? L("准备", "Wait")
+                                         : (isSpeaking ? L("停止", "Stop") : L("听日记", "Listen")))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
                                 }
                                 .foregroundStyle(isSpeaking ? .white : AppTheme.accent)
-                                .padding(.horizontal, 11)
+                                .padding(.horizontal, 10)
                                 .frame(height: 44)
                                 .background(isSpeaking ? AppTheme.accent : AppTheme.accentSoftFill)
                                 .clipShape(Capsule())
                             }
                             .buttonStyle(ScalePressButtonStyle())
+                            .fixedSize(horizontal: true, vertical: false)
 
-                            // On-device WeChat Video Postcard (.mp4) export button
+                            // On-device Video Postcard (.mp4) export button
                             Button {
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                 tts.stop()
@@ -103,36 +111,40 @@ struct DiaryDetailView: View {
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "film")
-                                        .font(.system(size: 14, weight: .semibold))
-                                    Text("发视频")
-                                        .font(.system(size: 14.5, weight: .bold))
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text(L("发视频", "Video"))
+                                        .font(.system(size: 14, weight: .bold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
                                 }
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, 10)
                                 .frame(height: 44)
                                 .background(AppTheme.accentGradient)
                                 .clipShape(Capsule())
                                 .shadow(color: AppTheme.accent.opacity(0.24), radius: 6, y: 2)
                             }
                             .buttonStyle(ScalePressButtonStyle())
+                            .fixedSize(horizontal: true, vertical: false)
                             .disabled(isExportingVideo)
-                            .accessibilityLabel("合成微信有声回忆短视频并分享给家人")
+                            .accessibilityLabel(L("合成微信有声回忆短视频并分享给家人", "Create narrated memoir video to share with family"))
 
                             // Share / Export PDF button
                             if let pdfURL = appState.ensurePDFURL(for: entry.id) {
                                 ShareLink(
                                     item: pdfURL,
                                     subject: Text(entry.title),
-                                    message: Text("分享一篇回忆日记 PDF：《\(entry.title)》")
+                                    message: Text(L("分享一篇回忆日记 PDF：《\(entry.title)》", "Sharing a memoir diary PDF: \"\(entry.title)\""))
                                 ) {
                                     HStack(spacing: 4) {
                                         Image(systemName: "doc.richtext")
-                                            .font(.system(size: 14, weight: .semibold))
+                                            .font(.system(size: 13.5, weight: .semibold))
                                         Text("PDF")
-                                            .font(.system(size: 14.5, weight: .semibold))
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .lineLimit(1)
                                     }
                                     .foregroundStyle(AppTheme.primaryText)
-                                    .padding(.horizontal, 11)
+                                    .padding(.horizontal, 10)
                                     .frame(height: 44)
                                     .background(AppTheme.cardSurface)
                                     .clipShape(Capsule())
@@ -141,11 +153,13 @@ struct DiaryDetailView: View {
                                     )
                                 }
                                 .buttonStyle(ScalePressButtonStyle())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 14)
                         .padding(.top, 10)
                         .padding(.bottom, 10)
+                        .frame(width: geo.size.width)
 
                         // MARK: - Handcrafted Keepsake Editorial Diary Sheet + Bottom Revision Composer
                         ScrollViewReader { proxy in
@@ -159,10 +173,13 @@ struct DiaryDetailView: View {
                                     // Bottom Revision Section
                                     bottomAIRevisionSection(entry: entry)
                                         .padding(.horizontal, 14)
-                                        .padding(.bottom, 42)
+                                        .padding(.bottom, 56)
                                         .id("diary_editor_bottom")
                                 }
+                                .frame(width: geo.size.width, alignment: .leading)
                             }
+                            .frame(width: geo.size.width)
+                            .clipped()
                             .scrollBounceBehavior(.always)
                             .scrollDismissesKeyboard(.interactively)
                             .onChange(of: entry.revisionHistory.count) { _, _ in
@@ -177,12 +194,13 @@ struct DiaryDetailView: View {
                             }
                         }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
                 } else {
                     VStack(spacing: 16) {
-                        Text("未找到这篇日记")
+                        Text(L("未找到这篇日记", "Diary Not Found"))
                             .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(AppTheme.secondaryText)
-                        Button("返回") {
+                        Button(L("返回", "Back")) {
                             onBack()
                         }
                         .font(.system(size: 18, weight: .semibold))
@@ -191,6 +209,7 @@ struct DiaryDetailView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .ignoresSafeArea(.container, edges: .bottom)
 
             if let toast = toastMessage {
                 VStack {
@@ -231,11 +250,11 @@ struct DiaryDetailView: View {
                         ProgressView(value: videoExportProgress)
                             .tint(AppTheme.accent)
                             .frame(width: 210)
-                        Text(videoExportStatus)
+                        Text(videoExportStatus.isEmpty ? L("正在制作有声回忆短视频...", "Creating memoir video...") : videoExportStatus)
                             .font(.system(size: 17, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
                             .multilineTextAlignment(.center)
-                        Text("正在手机本地为您合成微信有声短视频，片刻即好")
+                        Text(L("正在手机本地为您合成微信有声短视频，片刻即好", "Rendering your narrated memoir video on-device — just a moment"))
                             .font(.system(size: 13.5))
                             .foregroundStyle(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
@@ -270,54 +289,29 @@ struct DiaryDetailView: View {
 
     @ViewBuilder
     private func keepsakePaperSheet(entry: DiaryEntry, photos: [UIImage], screenWidth: CGFloat) -> some View {
-        let innerWidth = max(screenWidth - 68, 220)
+        let cardWidth = max(screenWidth - 28, 260)
+        let innerWidth = max(cardWidth - 40, 220)
         let blocks = buildInterleavedBlocks(paragraphs: entry.paragraphs, photos: photos)
 
-        ZStack {
-            // Warm cream paper card with subtle double-frame border & corner ornaments
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 1.0, green: 0.996, blue: 0.986),
-                            Color(red: 0.992, green: 0.984, blue: 0.968)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.62), lineWidth: 1.1)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.35), lineWidth: 0.7)
-                        .padding(6)
-                )
-                .overlay(
-                    KeepsakeCornerOrnaments()
-                        .padding(12)
-                )
-                .shadow(color: Color(red: 0.38, green: 0.28, blue: 0.18).opacity(0.07), radius: 14, x: 0, y: 6)
-
-            VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 22) {
                 // 1. Editorial Eyebrow & Keepsake Seal
                 HStack(alignment: .center) {
                     HStack(spacing: 6) {
                         Image(systemName: "sparkle")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(AppTheme.accent.opacity(0.85))
-                        Text("光阴手记 · 珍藏回忆")
-                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                            .tracking(1.6)
+                        Text(L("光阴手记 · 珍藏回忆", "TIMELESS NOTES · CHERISHED MEMORY"))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .tracking(languageSettings.isEnglish ? 0.8 : 1.6)
                             .foregroundStyle(AppTheme.accent.opacity(0.88))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.80)
                     }
 
                     Spacer()
 
                     // Traditional small terracotta memory seal
-                    Text("忆")
+                    Text(L("忆", "M"))
                         .font(.system(size: 13.5, weight: .bold, design: .serif))
                         .foregroundStyle(.white)
                         .frame(width: 26, height: 26)
@@ -342,36 +336,21 @@ struct DiaryDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if !entry.shootingTime.isEmpty || !entry.location.isEmpty {
-                        HStack(spacing: 8) {
-                            if !entry.shootingTime.isEmpty {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "calendar")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text(entry.shootingTime)
-                                        .font(.system(size: 14, weight: .semibold))
-                                }
-                                .foregroundStyle(AppTheme.accent)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 5)
-                                .background(AppTheme.accentSoftFill)
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule().strokeBorder(AppTheme.accent.opacity(0.22), lineWidth: 0.8)
-                                )
+                        if fontSettings.scale >= 1.25 {
+                            VStack(alignment: .leading, spacing: 6) {
+                                metadataTimeBadge(entry.shootingTime)
+                                metadataLocationBadge(entry.location)
                             }
-
-                            if !entry.location.isEmpty {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "mappin.and.ellipse")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                    Text(entry.location)
-                                        .font(.system(size: 14, weight: .medium))
+                        } else {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 8) {
+                                    metadataTimeBadge(entry.shootingTime)
+                                    metadataLocationBadge(entry.location)
                                 }
-                                .foregroundStyle(AppTheme.secondaryText)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 5)
-                                .background(AppTheme.surfaceMuted.opacity(0.75))
-                                .clipShape(Capsule())
+                                VStack(alignment: .leading, spacing: 6) {
+                                    metadataTimeBadge(entry.shootingTime)
+                                    metadataLocationBadge(entry.location)
+                                }
                             }
                         }
                     }
@@ -448,6 +427,7 @@ struct DiaryDetailView: View {
                         }
 
                     case .paragraph(let text, let isOpening):
+                        let formattedParagraph = text.containsCJK ? "　　\(text)" : text
                         if isOpening {
                             HStack(alignment: .top, spacing: 12) {
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -461,17 +441,19 @@ struct DiaryDetailView: View {
                                     .frame(width: 3.5)
                                     .padding(.vertical, 4)
 
-                                Text("　　\(text)")
+                                Text(formattedParagraph)
                                     .font(.system(size: fontSettings.scaled(20.5), weight: .regular))
                                     .foregroundStyle(AppTheme.primaryText)
                                     .lineSpacing(9.5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         } else {
-                            Text("　　\(text)")
+                            Text(formattedParagraph)
                                 .font(.system(size: fontSettings.scaled(20.5), weight: .regular))
                                 .foregroundStyle(AppTheme.primaryText)
                                 .lineSpacing(9.5)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -484,10 +466,12 @@ struct DiaryDetailView: View {
 
                     HStack(spacing: 8) {
                         Spacer()
-                        Text("留住每一刻温暖光阴 · VoxFrame 珍藏")
+                        Text(L("留住每一刻温暖光阴 · VoxFrame 珍藏", "Keeping every warm moment · VoxFrame"))
                             .font(.system(size: 13, weight: .medium, design: .rounded))
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
-                        Text("珍")
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(L("珍", "V"))
                             .font(.system(size: 11.5, weight: .bold, design: .serif))
                             .foregroundStyle(.white)
                             .frame(width: 21, height: 21)
@@ -500,6 +484,75 @@ struct DiaryDetailView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 24)
+            .frame(width: cardWidth, alignment: .leading)
+            .background(
+                // Warm cream paper card with subtle double-frame border & corner ornaments
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 1.0, green: 0.996, blue: 0.986),
+                                Color(red: 0.992, green: 0.984, blue: 0.968)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.62), lineWidth: 1.1)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 19, style: .continuous)
+                            .strokeBorder(Color(red: 0.84, green: 0.77, blue: 0.68).opacity(0.35), lineWidth: 0.7)
+                            .padding(6)
+                    )
+                    .overlay(
+                        KeepsakeCornerOrnaments()
+                            .padding(12)
+                    )
+                    .shadow(color: Color(red: 0.38, green: 0.28, blue: 0.18).opacity(0.07), radius: 14, x: 0, y: 6)
+            )
+    }
+
+    @ViewBuilder
+    private func metadataTimeBadge(_ time: String) -> some View {
+        if !time.isEmpty {
+            HStack(spacing: 5) {
+                Image(systemName: "calendar")
+                    .font(.system(size: fontSettings.scaled(12.5, maxScale: 1.3), weight: .semibold))
+                Text(time)
+                    .font(.system(size: fontSettings.scaled(14, maxScale: 1.35), weight: .semibold))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(AppTheme.accent)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(AppTheme.accentSoftFill)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule().strokeBorder(AppTheme.accent.opacity(0.22), lineWidth: 0.8)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func metadataLocationBadge(_ location: String) -> some View {
+        if !location.isEmpty {
+            HStack(spacing: 4) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: fontSettings.scaled(12.5, maxScale: 1.3), weight: .semibold))
+                Text(location)
+                    .font(.system(size: fontSettings.scaled(14, maxScale: 1.35), weight: .medium))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(AppTheme.secondaryText)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(AppTheme.surfaceMuted.opacity(0.75))
+            .clipShape(Capsule())
         }
     }
 
@@ -591,15 +644,18 @@ struct DiaryDetailView: View {
 
             HStack {
                 Text(allPhotos.count > 1
-                     ? "珍藏影像 · \(String(format: "%02d", index + 1)) / \(String(format: "%02d", allPhotos.count))"
-                     : "珍藏影像")
+                     ? L(
+                        "珍藏影像 · \(String(format: "%02d", index + 1)) / \(String(format: "%02d", allPhotos.count))",
+                        "Photo · \(String(format: "%02d", index + 1)) / \(String(format: "%02d", allPhotos.count))"
+                     )
+                     : L("珍藏影像", "Keepsake Photo"))
                     .font(.system(size: 12, weight: .medium, design: .rounded))
                     .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
                 Spacer()
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10.5, weight: .medium))
-                    Text("轻点放大")
+                    Text(L("轻点放大", "Tap to zoom"))
                         .font(.system(size: 11.5))
                 }
                 .foregroundStyle(AppTheme.secondaryText.opacity(0.65))
@@ -683,12 +739,14 @@ struct DiaryDetailView: View {
     private func bottomAIRevisionSection(entry: DiaryEntry) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("修改这篇日记")
-                    .font(.system(size: 18.5, weight: .bold, design: .rounded))
+                Text(L("修改这篇日记", "Edit This Diary"))
+                    .font(.system(size: fontSettings.scaled(18.5, maxScale: 1.4), weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.primaryText)
-                Text("说话或打字告诉我要改的地方，PDF 文档会自动同步更新")
-                    .font(.system(size: 14))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L("说话或打字告诉我要改的地方，PDF 文档会自动同步更新", "Speak or type any edits — your PDF updates automatically"))
+                    .font(.system(size: fontSettings.scaled(14, maxScale: 1.35)))
                     .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !entry.revisionHistory.isEmpty {
@@ -698,7 +756,7 @@ struct DiaryDetailView: View {
                             HStack {
                                 Spacer(minLength: 44)
                                 Text(msg.text)
-                                    .font(.system(size: 16.5, weight: .medium))
+                                    .font(.system(size: fontSettings.scaled(16.5), weight: .medium))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 10)
@@ -708,7 +766,7 @@ struct DiaryDetailView: View {
                         } else {
                             HStack {
                                 Text(msg.text)
-                                    .font(.system(size: 16.5))
+                                    .font(.system(size: fontSettings.scaled(16.5)))
                                     .foregroundStyle(AppTheme.primaryText)
                                     .lineSpacing(4)
                                     .padding(.horizontal, 14)
@@ -726,8 +784,8 @@ struct DiaryDetailView: View {
                 HStack(spacing: 9) {
                     ProgressView()
                         .tint(AppTheme.accent)
-                    Text("正在为您修改日记...")
-                        .font(.system(size: 15.5, weight: .medium))
+                    Text(L("正在为您修改日记...", "Updating your diary..."))
+                        .font(.system(size: fontSettings.scaled(15.5, maxScale: 1.35), weight: .medium))
                         .foregroundStyle(AppTheme.secondaryText)
                 }
                 .padding(.vertical, 4)
@@ -735,8 +793,8 @@ struct DiaryDetailView: View {
 
             VoiceCapableInputBar(
                 text: $editInstruction,
-                placeholderFocused: "例如：把时间改成前年秋天、多写一点细节...",
-                placeholderIdle: "按住说话，或点右侧免按畅聊修改",
+                placeholderFocused: L("例如：把时间改成前年秋天、多写一点细节...", "e.g., Change date to Autumn 2022, add more details..."),
+                placeholderIdle: L("按住说话，或点右侧免按畅聊修改", "Hold to speak, or tap Talk to edit"),
                 isDisabled: appState.isRevisingDiary,
                 showHandsFreeButton: true,
                 captureOriginalAudio: false,
@@ -748,8 +806,11 @@ struct DiaryDetailView: View {
                 onVoiceTranscriptReady: { transcript in
                     appState.presentVoiceReview(
                         transcript: transcript,
-                        confirmButtonTitle: "确认修改",
-                        customContext: "当前正在修改日记《\(entry.title)》，拍摄时间：\(entry.shootingTime)，地点：\(entry.location)。"
+                        confirmButtonTitle: L("确认修改", "Apply Edit"),
+                        customContext: L(
+                            "当前正在修改日记《\(entry.title)》，拍摄时间：\(entry.shootingTime)，地点：\(entry.location)。",
+                            "Editing diary \"\(entry.title)\", Date: \(entry.shootingTime), Location: \(entry.location)."
+                        )
                     ) { confirmedInstruction, _ in
                         Task {
                             await appState.reviseDiary(diaryID: entry.id, instruction: confirmedInstruction)
@@ -765,6 +826,7 @@ struct DiaryDetailView: View {
             )
         }
         .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(AppTheme.cardSurface)
@@ -780,7 +842,7 @@ struct DiaryDetailView: View {
         withAnimation(.easeInOut(duration: 0.2)) {
             isExportingVideo = true
             videoExportProgress = 0.05
-            videoExportStatus = "正在准备声音与大字字幕..."
+            videoExportStatus = L("正在准备声音与大字字幕...", "Preparing audio & subtitles...")
         }
         let author = appState.userProfile.displayName
 
@@ -808,7 +870,7 @@ struct DiaryDetailView: View {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isExportingVideo = false
                     }
-                    let msg = (error as? LocalizedError)?.errorDescription ?? "合成视频稍微卡了一下，请再点一次试试哦"
+                    let msg = (error as? LocalizedError)?.errorDescription ?? L("合成视频稍微卡了一下，请再点一次试试哦", "Video creation hit a snag. Please tap again to retry.")
                     showToast(msg)
                 }
             }

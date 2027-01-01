@@ -43,7 +43,7 @@ enum PDFDiaryGenerator {
         let metaData: [String: Any] = [
             kCGPDFContextCreator as String: "VoxFrame",
             kCGPDFContextTitle as String: title,
-            kCGPDFContextAuthor as String: "VoxFrame 回忆录"
+            kCGPDFContextAuthor as String: LBg("VoxFrame 回忆录", "VoxFrame Memoirs")
         ]
 
         let format = UIGraphicsPDFRendererFormat()
@@ -91,7 +91,12 @@ enum PDFDiaryGenerator {
                 ensureSpace(frameHeight + 16)
                 cursorY = drawFramedPhoto(
                     image: heroImg,
-                    caption: normalizedImages.count > 1 ? "珍藏影像 · 01 / \(String(format: "%02d", normalizedImages.count))" : "珍藏影像",
+                    caption: normalizedImages.count > 1
+                        ? LBg(
+                            "珍藏影像 · 01 / \(String(format: "%02d", normalizedImages.count))",
+                            "Keepsake Photo · 01 / \(String(format: "%02d", normalizedImages.count))"
+                        )
+                        : LBg("珍藏影像", "Keepsake Photo"),
                     maxWidth: contentWidth,
                     maxPhotoHeight: 280,
                     at: cursorY,
@@ -118,7 +123,10 @@ enum PDFDiaryGenerator {
                     let img = normalizedImages[nextPhotoIndex]
                     let frameHeight = measureSinglePhotoFrameHeight(image: img, maxWidth: contentWidth * 0.90, maxPhotoHeight: 250)
                     ensureSpace(frameHeight + 18)
-                    let caption = "珍藏影像 · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))"
+                    let caption = LBg(
+                        "珍藏影像 · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))",
+                        "Keepsake Photo · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))"
+                    )
                     cursorY = drawFramedPhoto(
                         image: img,
                         caption: caption,
@@ -139,7 +147,10 @@ enum PDFDiaryGenerator {
                     let img = normalizedImages[nextPhotoIndex]
                     let frameHeight = measureSinglePhotoFrameHeight(image: img, maxWidth: contentWidth * 0.90, maxPhotoHeight: 250)
                     ensureSpace(frameHeight + 18)
-                    let caption = "珍藏影像 · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))"
+                    let caption = LBg(
+                        "珍藏影像 · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))",
+                        "Keepsake Photo · \(String(format: "%02d", nextPhotoIndex + 1)) / \(String(format: "%02d", normalizedImages.count))"
+                    )
                     cursorY = drawFramedPhoto(
                         image: img,
                         caption: caption,
@@ -187,7 +198,7 @@ enum PDFDiaryGenerator {
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let collapsed = cleaned.replacingOccurrences(of: "  ", with: " ")
-        return collapsed.isEmpty ? "回忆日记" : String(collapsed.prefix(60))
+        return collapsed.isEmpty ? LBg("回忆日记", "Memoir Diary") : String(collapsed.prefix(60))
     }
 
     // MARK: - Page Canvas & Ornaments
@@ -217,7 +228,7 @@ enum PDFDiaryGenerator {
         drawCornerOrnaments(in: outerFrame.insetBy(dx: 6, dy: 6), cgContext: cgContext)
 
         // Subtle footer page number
-        let pageLabel = "— 第 \(pageNumber) 页 —" as NSString
+        let pageLabel = LBg("— 第 \(pageNumber) 页 —", "— Page \(pageNumber) —") as NSString
         let pageAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 9.5) ?? UIFont.systemFont(ofSize: 9.5),
             .foregroundColor: secondaryInk.withAlphaComponent(0.7)
@@ -265,7 +276,7 @@ enum PDFDiaryGenerator {
     // MARK: - Editorial Header & Title
 
     private static func drawHeaderEyebrow(at y: CGFloat) -> CGFloat {
-        let eyebrow = "✦  光 阴 手 记  ·  珍 藏 回 忆  ✦" as NSString
+        let eyebrow = LBg("✦  光 阴 手 记  ·  珍 藏 回 忆  ✦", "✦  TIMELESS NOTES  ·  CHERISHED MEMORY  ✦") as NSString
         let attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Medium", size: 10.5) ?? UIFont.systemFont(ofSize: 10.5, weight: .medium),
             .foregroundColor: accentColor.withAlphaComponent(0.85)
@@ -509,7 +520,10 @@ enum PDFDiaryGenerator {
             drawAspectFill(image: img, in: imageRect)
             cgContext.restoreGState()
 
-            let cap = "珍藏影像 · \(String(format: "%02d", idx)) / \(String(format: "%02d", totalCount))" as NSString
+            let cap = LBg(
+                "珍藏影像 · \(String(format: "%02d", idx)) / \(String(format: "%02d", totalCount))",
+                "Photo · \(String(format: "%02d", idx)) / \(String(format: "%02d", totalCount))"
+            ) as NSString
             let capAttrs: [NSAttributedString.Key: Any] = [
                 .font: UIFont(name: "PingFangSC-Regular", size: 8.5) ?? UIFont.systemFont(ofSize: 8.5),
                 .foregroundColor: secondaryInk.withAlphaComponent(0.75)
@@ -553,8 +567,8 @@ enum PDFDiaryGenerator {
         var y = cursorY
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 8.5
-        style.firstLineHeadIndent = 27
-        style.alignment = .justified
+        style.firstLineHeadIndent = text.containsCJK ? 27 : 0
+        style.alignment = text.containsCJK ? .justified : .left
 
         let font = UIFont(name: "PingFangSC-Regular", size: 13.8) ?? UIFont.systemFont(ofSize: 13.8)
         let attrs: [NSAttributedString.Key: Any] = [
@@ -616,7 +630,7 @@ enum PDFDiaryGenerator {
         accentColor.setFill()
         sealPath.fill()
 
-        let sealChar = "珍" as NSString
+        let sealChar = LBg("珍", "V") as NSString
         let sealAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Semibold", size: 12.5) ?? UIFont.boldSystemFont(ofSize: 12.5),
             .foregroundColor: UIColor.white
@@ -627,7 +641,10 @@ enum PDFDiaryGenerator {
             withAttributes: sealAttrs
         )
 
-        let signText = "由「VoxFrame」整理珍藏  ·  留住每一刻温暖光阴" as NSString
+        let signText = LBg(
+            "由「VoxFrame」整理珍藏  ·  留住每一刻温暖光阴",
+            "Curated with VoxFrame  ·  Keeping every warm moment"
+        ) as NSString
         let signAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont(name: "PingFangSC-Regular", size: 10) ?? UIFont.systemFont(ofSize: 10),
             .foregroundColor: secondaryInk.withAlphaComponent(0.85)

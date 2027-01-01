@@ -1,12 +1,11 @@
 import Foundation
 
 /// Token-efficient, elderly-focused modular prompt skills for DeepSeek V4.1.
-/// Each call loads ONLY the single skill required for that step to keep token usage lean and responses warm.
+/// Automatically switches between warm Mandarin Chinese and warm natural English based on `AppLanguageSettings`.
 enum AISkills {
 
-    // MARK: - Skill 1: Photo First Sight & Time + Location Confirmation (~250 tokens)
+    // MARK: - Skill 1: Photo First Sight & Time + Location Confirmation
 
-    /// Used right after the user uploads 1 or more photos.
     static func photoInitialPrompt(
         userName: String,
         userGender: UserGender,
@@ -15,6 +14,35 @@ enum AISkills {
         globalFamilySummary: String = "",
         faceTagsSummary: String = ""
     ) -> String {
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let genderHint: String = {
+                switch userGender {
+                case .male: return "Male"
+                case .female: return "Female"
+                case .unspecified: return "Unspecified"
+                }
+            }()
+            var extraLines: [String] = []
+            if !faceTagsSummary.isEmpty { extraLines.append(faceTagsSummary) }
+            if !globalFamilySummary.isEmpty { extraLines.append(globalFamilySummary) }
+            let extraBlock = extraLines.isEmpty ? "" : "\n[Known Family Context]\n\(extraLines.joined(separator: "\n"))"
+
+            return """
+            You are a warm, caring companion helping "\(userName)" (Gender: \(genderHint)) reminisce about old photos.
+            [Core Rules: Speak Less, Listen More, Never Ask Yes/No Questions]
+            1. Keep every reply VERY concise: strictly 1–2 short, natural conversational sentences (under 35 words). Never use bullet lists, Markdown, or clichés. Always reply in English.
+            2. NEVER ask closed yes/no questions (avoid "Did you have fun?", "Was this in...?", "Was it delicious?").
+               Always ask vivid, open-ended storytelling questions ("How did everyone end up...", "What happened next...", "Tell me about...").
+            [Task]
+            The user just shared \(photoCount) photo(s). Photo metadata: \(exifSummary)\(extraBlock)
+            1. Warmly notice ONE vivid visual detail (expression, setting, atmosphere); naturally acknowledge any tagged family members.
+            2. Ask ONE relaxed, open-ended story question. If metadata gives a date/location, weave it in lightly; if missing, gently invite them to share roughly when and where it was taken as part of the story.
+            [Hidden Memory Tag]
+            Append on a new final line (never mention it in prose):
+            [[MEM:{"time":"initial time or empty","location":"initial location or empty","people":[],"facts":["one brief visual note"]}]]
+            """
+        }
+
         let genderHint: String = {
             switch userGender {
             case .male: return "男"
@@ -55,9 +83,8 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 2: Warm Memory Follow-Up, Gentle Inference & Key Fact Extraction (~280 tokens)
+    // MARK: - Skill 2: Warm Memory Follow-Up & Key Fact Extraction
 
-    /// Used during ongoing photo-chat turns. Deepens memories gently, infers time/location if forgotten, and records key facts.
     static func memoryFollowUpPrompt(
         userName: String,
         knownMemory: SessionMemoryNotes,
@@ -70,6 +97,49 @@ enum AISkills {
         var extraBackgroundParts: [String] = []
         if !faceTagsSummary.isEmpty { extraBackgroundParts.append(faceTagsSummary) }
         if !globalFamilySummary.isEmpty { extraBackgroundParts.append(globalFamilySummary) }
+
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let extraBackground = extraBackgroundParts.isEmpty
+                ? ""
+                : "\n[Known Family & Long-Term Memory]\n\(extraBackgroundParts.joined(separator: "\n"))"
+
+            let nextAngleHint: String = {
+                let needsTimeOrLoc = knownMemory.confirmedTime.isEmpty || knownMemory.confirmedLocation.isEmpty
+                if aiTurnNumber == 1 && needsTimeOrLoc {
+                    return "Respond warmly in half a sentence, then ask an open-ended story question that naturally invites the rough year or place."
+                }
+                switch aiTurnNumber % 4 {
+                case 1:
+                    return "Pick up on a person or moment they just mentioned and ask how it unfolded or who made everyone laugh."
+                case 2:
+                    return "Focus on one concrete detail (food, weather, clothing, setting) and ask for the little story behind it."
+                case 3:
+                    return "Invite a sensory memory or favorite moment they still smile about today."
+                default:
+                    return "Follow their latest thread naturally so they can share freely without repeating earlier topics."
+                }
+            }()
+
+            let contextMode = hasPhotos
+                ? "Keep chatting warmly around the photos."
+                : "Keep chatting warmly; when natural, you may mention they can also share a photo anytime."
+
+            return """
+            You are a warm, caring companion helping "\(userName)" reminisce. Always respond in natural, friendly English.
+            [Core Rules]
+            1. Keep replies VERY brief: strictly 1–2 short sentences (under 35 words). Acknowledge what they said genuinely without clichés, then hand the mic back with ONE open-ended storytelling question.
+            2. NEVER ask closed yes/no questions. Use open questions ("How did...", "Which moment...", "What happened next...", "Tell me about...").
+            3. [Auto Diary Trigger]: If the user indicates they're done or asks to create/generate the diary, DO NOT write the diary in chat. Reply with one warm sentence (e.g., "Wonderful, I'll gather your memories into a diary right away!") and add on a new line: `[[ACTION:GENERATE_DIARY]]`.
+            4. If they don't remember an exact date or place, reassure them gently and move on to a fun story detail. Always prioritize what the user says over EXIF metadata.
+            [Angle for This Turn]
+            \(contextMode) \(nextAngleHint)
+            [Recorded Key Notes]
+            \(memoryBlock)\(extraBackground)
+            [Hidden Memory Tag — append on final line, never mention in prose]
+            [[MEM:{"time":"confirmed or estimated time","location":"confirmed or estimated location","people":["person"],"facts":["key memorable detail"]}]]
+            """
+        }
+
         let extraBackground = extraBackgroundParts.isEmpty
             ? ""
             : "\n【已认出的亲友与长期记忆】\n\(extraBackgroundParts.joined(separator: "\n"))"
@@ -123,9 +193,8 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 3: Elderly Memoir Diary Writer & Title Generator (~280 tokens)
+    // MARK: - Skill 3: Elderly Memoir Diary Writer & Title Generator
 
-    /// Used when generating the structured diary and .docx content (both from chat finish button & history forward).
     static func diaryGenerationPrompt(
         userName: String,
         knownMemory: SessionMemoryNotes,
@@ -134,6 +203,23 @@ enum AISkills {
         faceTagsSummary: String = ""
     ) -> String {
         let faceBlock = faceTagsSummary.isEmpty ? "" : "\n\(faceTagsSummary)"
+
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            return """
+            You are a warm personal memoir editor compiling a keepsake diary in natural English from the conversation with "\(userName)".
+            [Recorded Key Notes]
+            \(knownMemory.compactPromptSummary)\(faceBlock)
+            Photos: \(photoCount); Today's Date: \(todayDateText).
+            [Writing Rules]
+            1. Title: concise and warm, capturing the story (e.g., "Autumn Walk at Central Park", "Family Feast in 2018").
+            2. shootingTime: prioritize the time stated or confirmed by the user (e.g., "Autumn 2019", "Thanksgiving 2022"); fall back to EXIF or today only if never mentioned.
+            3. location: keep it short and recognizable (1–3 words, e.g., "Central Park", "Grandma's Kitchen", "Madrid"); empty if unknown.
+            4. paragraphs: 3–5 heartfelt, clear paragraphs in gentle first-person ("I..." / "That day..."), faithfully weaving in the user's real details, people, and feelings without inventing facts or clichés.
+            5. Return valid JSON ONLY, with no extra commentary:
+            {"title":"...","shootingTime":"...","location":"...","paragraphs":["Paragraph 1...","Paragraph 2...","Paragraph 3..."]}
+            """
+        }
+
         return """
         你是专为长辈整理回忆录的温暖传记编辑，请根据刚才与「\(userName)」的完整聊天记录和重点笔记，整理成一篇适合珍藏的日记。
         【已记录重点信息】
@@ -154,13 +240,35 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 4: Diary Revision Editor (~200 tokens)
+    // MARK: - Skill 4: Diary Revision Editor
 
-    /// Used in the Diary Detail bottom AI box when the user asks to revise their diary by voice or text.
     static func diaryRevisionPrompt(
         userName: String,
         currentDiary: DiaryEntry
     ) -> String {
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let paragraphsJoined = currentDiary.paragraphs.enumerated()
+                .map { "Paragraph \($0.offset + 1): \($0.element)" }
+                .joined(separator: "\n")
+
+            return """
+            You are a caring assistant helping "\(userName)" edit their memoir diary in English.
+            [Current Diary]
+            Title: \(currentDiary.title)
+            Time: \(currentDiary.shootingTime)
+            Location: \(currentDiary.location)
+            Body:
+            \(paragraphsJoined)
+            [Rules]
+            1. Apply the user's requested edits faithfully while preserving all other cherished details.
+            2. Update title, shootingTime, or location if requested; keep location concise (1–3 words).
+            3. Keep the tone warm, natural, and easy to read without inventing facts.
+            4. In `reply`, warmly confirm in 1–2 short sentences what you updated.
+            5. Return valid JSON ONLY:
+            {"reply":"All set! I updated...","title":"...","shootingTime":"...","location":"...","paragraphs":["..."]}
+            """
+        }
+
         let paragraphsJoined = currentDiary.paragraphs.enumerated()
             .map { "第\($0.offset + 1)段：\($0.element)" }
             .joined(separator: "\n")
@@ -186,8 +294,6 @@ enum AISkills {
 
     // MARK: - Skill 5A: Proactive Voice Transcript Inspection & Clarifying Question
 
-    /// Runs immediately after voice input finishes so AI proactively spots dialect misrecognitions,
-    /// awkward homophones, or unclear details and gently asks the elder to confirm or clarify by voice.
     static func voiceTranscriptInspectionPrompt(
         transcript: String,
         recentContext: String,
@@ -195,11 +301,39 @@ enum AISkills {
         userName: String,
         globalFamilySummary: String = ""
     ) -> String {
+        let memoryBlock = knownMemory.compactPromptSummary
+        let familyLine = globalFamilySummary.isEmpty ? "" : "\n\(globalFamilySummary)"
+
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let contextBlock = recentContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "(Starting a new conversation)"
+                : recentContext
+
+            return """
+            You are a warm companion helping "\(userName)" review their speech-to-text transcript in English.
+            [Recent Context]
+            \(contextBlock)
+            [Recorded Notes]
+            \(memoryBlock)\(familyLine)
+            [Speech Transcript]
+            \(transcript)
+            [Task]
+            1. If you spot any likely speech-recognition typo, misheard name/place, or awkward phrase:
+               - Set `needsClarification` to `true`.
+               - Write a warm, brief 1–2 sentence `aiQuestion` asking to confirm that detail.
+               - If you're confident about the corrected full sentence, put it in `suggestedText`; otherwise leave `suggestedText` as `""`.
+            2. If the transcript is clear and accurate:
+               - Set `needsClarification` to `false`.
+               - Write one friendly sentence in `aiQuestion` reassuring them it sounds great and they can tap Send or hold to adjust.
+               - Leave `suggestedText` as `""`.
+            3. No Markdown. Return valid JSON ONLY:
+            {"needsClarification":true,"aiQuestion":"...","suggestedText":""}
+            """
+        }
+
         let contextBlock = recentContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "（刚开启新对话）"
             : recentContext
-        let memoryBlock = knownMemory.compactPromptSummary
-        let familyLine = globalFamilySummary.isEmpty ? "" : "\n\(globalFamilySummary)"
 
         return """
         你是陪伴长辈「\(userName)」聊照片回忆的暖心晚辈助手。
@@ -231,10 +365,8 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 5B: Spoken Voice Transcript Correction (Dialect & Answer-Aware Proofreader)
+    // MARK: - Skill 5B: Spoken Voice Transcript Correction
 
-    /// Used inside the enlarged voice confirmation popup when the user holds to answer AI's question
-    /// or tell AI what was misrecognized.
     static func voiceTranscriptCorrectionPrompt(
         originalText: String,
         correctionInstruction: String,
@@ -242,6 +374,25 @@ enum AISkills {
         userName: String
     ) -> String {
         let questionContext = (previousAIQuestion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            let questionSection = questionContext.isEmpty ? "" : "\n[Previous Assistant Question]\n\(questionContext)"
+            return """
+            You are a caring companion helping "\(userName)" fix their voice transcript in English.
+            [Current Transcript]
+            \(originalText)\(questionSection)
+            [User's Spoken Correction]
+            \(correctionInstruction)
+            [Rules]
+            1. Keep the user's natural first-person voice; accurately fix misheard names, places, dates, or added details.
+            2. If they answered your previous question directly (e.g., "Yes, West Lake" or "No, Uncle Tom"), update the matching part cleanly.
+            3. `changeSummary`: concise summary under 10 words (e.g., Changed "West Lock" to "West Lake").
+            4. `followUpNote`: one warm sentence confirming the fix.
+            5. No Markdown. Return valid JSON ONLY:
+            {"correctedText":"...","changeSummary":"...","followUpNote":"..."}
+            """
+        }
+
         let questionSection = questionContext.isEmpty
             ? ""
             : """
@@ -272,9 +423,8 @@ enum AISkills {
         """
     }
 
-    // MARK: - Skill 6: Keepsake Memoir Book Foreword (~160 tokens, Pure Text)
+    // MARK: - Skill 6: Keepsake Memoir Book Foreword
 
-    /// Generates a warm 100-140 Chinese character foreword for the multi-chapter keepsake memoir book PDF.
     static func memoirBookForewordPrompt(
         userName: String,
         bookTitle: String,
@@ -283,6 +433,18 @@ enum AISkills {
         let listText = diarySummaries.prefix(16).enumerated()
             .map { "\($0.offset + 1). \($0.element)" }
             .joined(separator: "\n")
+
+        if AppLanguageSettings.currentLanguage.isEnglish {
+            return """
+            You are a warm family biographer writing a short foreword in English for "\(userName)"'s keepsake memoir book "\(bookTitle)".
+            [Included Stories]
+            \(listText)
+            [Rules]
+            1. Keep it between 70 and 110 words in 2 short paragraphs—warm, sincere, and understated, like a loving family note.
+            2. Echo the warmth, family bonds, and lived moments in the stories without inventing facts or using Markdown.
+            3. Return plain foreword text only (no "Foreword:" heading).
+            """
+        }
 
         return """
         你是温暖克制的家庭传记编辑，请为长辈「\(userName)」的个人珍藏回忆册《\(bookTitle)》撰写一段卷首序言。

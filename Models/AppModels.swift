@@ -60,12 +60,12 @@ final class AppFontSettings {
 
     var sizeLabel: String {
         switch scale {
-        case ..<0.92: return "偏小"
-        case 0.92..<0.98: return "较小"
-        case 0.98..<1.03: return "默认"
-        case 1.03..<1.20: return "较大"
-        case 1.20..<1.40: return "大号"
-        default: return "特大"
+        case ..<0.92: return L("偏小", "Small")
+        case 0.92..<0.98: return L("较小", "Compact")
+        case 0.98..<1.03: return L("默认", "Default")
+        case 1.03..<1.20: return L("较大", "Medium-Large")
+        case 1.20..<1.40: return L("大号", "Large")
+        default: return L("特大", "Extra Large")
         }
     }
 
@@ -97,6 +97,15 @@ enum UserGender: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    @MainActor
+    var displayName: String {
+        switch self {
+        case .male: return L("男", "Male")
+        case .female: return L("女", "Female")
+        case .unspecified: return L("保密", "Private")
+        }
+    }
+
     var symbolName: String {
         switch self {
         case .male: return "figure.stand"
@@ -111,9 +120,10 @@ struct UserProfile {
     var gender: UserGender = .unspecified
     var avatarImage: UIImage? = nil
 
+    @MainActor
     var displayName: String {
         let trimmed = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "朋友" : trimmed
+        return trimmed.isEmpty ? L("朋友", "Friend") : trimmed
     }
 }
 
@@ -179,14 +189,23 @@ struct SessionMemoryNotes: Codable, Equatable {
     }
 
     var compactPromptSummary: String {
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         if isEmpty {
-            return "暂无已确认的重点信息。"
+            return isEn ? "No confirmed key facts yet." : "暂无已确认的重点信息。"
         }
         var lines: [String] = []
-        if !confirmedTime.isEmpty { lines.append("拍摄时间：\(confirmedTime)") }
-        if !confirmedLocation.isEmpty { lines.append("拍摄地点：\(confirmedLocation)") }
-        if !people.isEmpty { lines.append("相关人物：\(people.joined(separator: "、"))") }
-        if !keyFacts.isEmpty { lines.append("关键记忆点：\(keyFacts.joined(separator: "；"))") }
+        if !confirmedTime.isEmpty {
+            lines.append(isEn ? "Time: \(confirmedTime)" : "拍摄时间：\(confirmedTime)")
+        }
+        if !confirmedLocation.isEmpty {
+            lines.append(isEn ? "Location: \(confirmedLocation)" : "拍摄地点：\(confirmedLocation)")
+        }
+        if !people.isEmpty {
+            lines.append(isEn ? "People: \(people.joined(separator: ", "))" : "相关人物：\(people.joined(separator: "、"))")
+        }
+        if !keyFacts.isEmpty {
+            lines.append(isEn ? "Key memories: \(keyFacts.joined(separator: "; "))" : "关键记忆点：\(keyFacts.joined(separator: "；"))")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -359,10 +378,21 @@ enum DiarySortOption: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    @MainActor
+    var displayTitle: String {
+        switch self {
+        case .createdNewest: return L("记录时间（最新）", "Date Saved (Newest)")
+        case .createdOldest: return L("记录时间（最早）", "Date Saved (Oldest)")
+        case .memoryNewest: return L("回忆时间（由近到远）", "Memory Date (Newest)")
+        case .memoryOldest: return L("回忆时间（由远到近）", "Memory Date (Oldest)")
+        }
+    }
+
+    @MainActor
     var shortLabel: String {
         switch self {
-        case .createdNewest, .createdOldest: return "记录时间"
-        case .memoryNewest, .memoryOldest: return "回忆时间"
+        case .createdNewest, .createdOldest: return L("记录时间", "Saved")
+        case .memoryNewest, .memoryOldest: return L("回忆时间", "Memory")
         }
     }
 }
@@ -519,6 +549,17 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
     /// Concise location label (e.g. "西班牙马德里伯纳乌球场" -> "西班牙伯纳乌") so both time & location fit cleanly in Diary overview cards.
     var displayCompactLocation: String {
         let raw = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return raw }
+
+        // For English / non-CJK locations, preserve readable words instead of slicing CJK character counts
+        if !raw.containsCJK {
+            let parts = raw.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if parts.count >= 2 {
+                return parts.prefix(2).joined(separator: ", ")
+            }
+            return raw
+        }
+
         guard raw.count > 6 else { return raw }
 
         // Remove common verbose administrative/venue suffixes
@@ -575,7 +616,9 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
         var month: Int? = nil
         var day: Int? = nil
 
-        // Match 4-digit year (e.g. 2019年 / 2019-10-03)
+        let lowerText = text.lowercased()
+
+        // Match 4-digit year (e.g. 2019年 / 2019-10-03 / Autumn 2019)
         if let yRange = text.range(of: #"(19|20)\d{2}"#, options: .regularExpression),
            let parsedYear = Int(text[yRange]) {
             year = parsedYear
@@ -583,9 +626,9 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
             year = (baseComps.year ?? 2026) - 3
         } else if text.contains("前年") {
             year = (baseComps.year ?? 2026) - 2
-        } else if text.contains("去年") {
+        } else if text.contains("去年") || lowerText.contains("last year") {
             year = (baseComps.year ?? 2026) - 1
-        } else if text.contains("今年") {
+        } else if text.contains("今年") || lowerText.contains("this year") {
             year = baseComps.year ?? 2026
         }
 
@@ -597,16 +640,19 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
                   let m = Int(text[mRange]), (1...12).contains(m) {
             month = m
         } else {
-            // Season & festival heuristics
-            if text.contains("春节") || text.contains("过年") || text.contains("元旦") { month = 1 }
-            else if text.contains("元宵") { month = 2 }
-            else if text.contains("春") || text.contains("清明") { month = 4 }
-            else if text.contains("五一") || text.contains("劳动节") { month = 5 }
-            else if text.contains("端午") { month = 6 }
-            else if text.contains("夏") { month = 7 }
-            else if text.contains("中秋") { month = 9 }
-            else if text.contains("国庆") || text.contains("秋") || text.contains("重阳") { month = 10 }
-            else if text.contains("冬") || text.contains("年底") { month = 12 }
+            // Season, English month & festival heuristics
+            if text.contains("春节") || text.contains("过年") || text.contains("元旦") || lowerText.contains("jan") { month = 1 }
+            else if text.contains("元宵") || lowerText.contains("feb") { month = 2 }
+            else if lowerText.contains("mar") { month = 3 }
+            else if text.contains("春") || text.contains("清明") || lowerText.contains("apr") || lowerText.contains("spring") { month = 4 }
+            else if text.contains("五一") || text.contains("劳动节") || lowerText.contains("may") { month = 5 }
+            else if text.contains("端午") || lowerText.contains("jun") { month = 6 }
+            else if text.contains("夏") || lowerText.contains("jul") || lowerText.contains("summer") { month = 7 }
+            else if lowerText.contains("aug") { month = 8 }
+            else if text.contains("中秋") || lowerText.contains("sep") { month = 9 }
+            else if text.contains("国庆") || text.contains("秋") || text.contains("重阳") || lowerText.contains("oct") || lowerText.contains("autumn") || lowerText.contains("fall") { month = 10 }
+            else if lowerText.contains("nov") || lowerText.contains("thanksgiving") { month = 11 }
+            else if text.contains("冬") || text.contains("年底") || lowerText.contains("dec") || lowerText.contains("winter") || lowerText.contains("christmas") { month = 12 }
         }
 
         // Match numeric day (e.g. 15日 / 15号)
@@ -627,12 +673,13 @@ struct DiaryEntry: Identifiable, Codable, Equatable {
     }
 
     var fullReadableText: String {
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish || !title.containsCJK
         var chunks: [String] = [title]
         if !shootingTime.isEmpty {
-            chunks.append("拍摄时间：\(shootingTime)。")
+            chunks.append(isEn ? "Time: \(shootingTime)." : "拍摄时间：\(shootingTime)。")
         }
         if !location.isEmpty {
-            chunks.append("地点：\(location)。")
+            chunks.append(isEn ? "Location: \(location)." : "地点：\(location)。")
         }
         chunks.append(contentsOf: paragraphs)
         return chunks.joined(separator: "\n")
@@ -679,6 +726,14 @@ private enum ProfileStorage {
         } else {
             try? FileManager.default.removeItem(at: avatarURL)
         }
+    }
+
+    static func clear() {
+        let defaults = UserDefaults.standard
+        defaults.set(false, forKey: hasLoggedInKey)
+        defaults.removeObject(forKey: nicknameKey)
+        defaults.removeObject(forKey: genderKey)
+        try? FileManager.default.removeItem(at: avatarURL)
     }
 }
 
@@ -757,7 +812,7 @@ final class AppState {
     /// Requirement 4e: once > 5 (i.e. >= 6), show "差不多就这么多信息了" button above the input box.
     var aiQuestionCount: Int = 0
     var isAIThinking: Bool = false
-    var aiThinkingStatusText: String = "正在认真思考..."
+    var aiThinkingStatusText: String = L("正在认真思考...", "Thinking carefully...")
     var isGeneratingDiary: Bool = false
     var currentSessionDiaryID: UUID? = nil
     /// When user taps "补充更多信息", temporarily hides the 50/50 bar so they can freely add more details.
@@ -765,7 +820,7 @@ final class AppState {
 
     // Sidebar History Export State
     var isExportingSessionPDF: Bool = false
-    var exportStatusText: String = "正在总结聊天记录并生成精美 PDF..."
+    var exportStatusText: String = L("正在总结聊天记录并生成精美 PDF...", "Summarizing chat and generating PDF...")
 
     // Diary Revisions State
     var isRevisingDiary: Bool = false
@@ -843,6 +898,48 @@ final class AppState {
         ProfileStorage.save(isLoggedIn: true, profile: userProfile)
         withAnimation(.spring(response: 0.40, dampingFraction: 0.86)) {
             showProfileEditor = false
+        }
+    }
+
+    func logout() {
+        UIApplication.dismissKeyboard()
+        TextToSpeechService.shared.stop()
+
+        if hasActiveConversation {
+            persistCurrentSession()
+        }
+
+        ProfileStorage.clear()
+
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
+            isLoggedIn = false
+            showProfileSetup = false
+            showProfileEditor = false
+            showVoiceSettings = false
+            activeVoiceReview = nil
+            isVoiceRecordingActive = false
+            isSidebarOpen = false
+            isSidebarSwipeInProgress = false
+            showDiaryView = false
+            activeDiaryID = nil
+            isPhotoOverlayPresented = false
+            userProfile = UserProfile()
+
+            currentSessionID = UUID()
+            selectedHistoryID = nil
+            confirmedPhotos = []
+            pendingPhotoItems = []
+            isLoadingPhoto = false
+            messages = []
+            sessionMemory = SessionMemoryNotes()
+            aiQuestionCount = 0
+            currentSessionDiaryID = nil
+            isAddingMoreDetails = false
+            isAIThinking = false
+            isGeneratingDiary = false
+            isRevisingDiary = false
+            isExportingSessionPDF = false
+            lastFailedAction = nil
         }
     }
 
@@ -925,7 +1022,7 @@ final class AppState {
             confirmedPhotos = []
             pendingPhotoItems = []
             isLoadingPhoto = false
-            sessionMemory = SessionMemoryNotes(keyFacts: ["话题：\(topicTitle)"])
+            sessionMemory = SessionMemoryNotes(keyFacts: [L("话题：\(topicTitle)", "Topic: \(topicTitle)")])
             aiQuestionCount = 1
             currentSessionDiaryID = nil
             isAddingMoreDetails = false
@@ -950,7 +1047,7 @@ final class AppState {
         sessionID: UUID
     ) {
         isAIThinking = true
-        aiThinkingStatusText = "正在仔细看您的照片..."
+        aiThinkingStatusText = L("正在仔细看您的照片...", "Looking closely at your photo...")
         lastFailedAction = nil
 
         let historySnapshot = messages
@@ -1000,7 +1097,7 @@ final class AppState {
                 }
             } catch {
                 guard self.currentSessionID == sessionID else { return }
-                let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
+                let friendly = (error as? LocalizedError)?.errorDescription ?? L("网络稍微有点慢，点一下按钮我再试一次哦。", "The network is a bit slow. Tap below and I'll try again.")
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                     self.isAIThinking = false
                     self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
@@ -1050,13 +1147,17 @@ final class AppState {
         guard hasSubstantiveContext else { return false }
 
         let normalized = text
+            .lowercased()
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "，", with: "")
             .replacingOccurrences(of: "。", with: "")
+        let lowerSpaced = text.lowercased()
 
-        // Guard against negations like "先别生成日记" / "还没说完不要写日记"
+        // Guard against negations like "先别生成日记" / "don't generate diary yet"
         let negations = ["先别", "不要", "别生成", "不生成", "别写", "不写", "还没说完", "等一下", "等等", "暂不", "先不"]
-        if negations.contains(where: { normalized.contains($0) }) {
+        let enNegations = ["don't", "do not", "not yet", "wait", "hold on", "don't generate", "not ready"]
+        if negations.contains(where: { normalized.contains($0) })
+            || enNegations.contains(where: { lowerSpaced.contains($0) }) {
             return false
         }
 
@@ -1064,14 +1165,24 @@ final class AppState {
             "生成日记", "写日记吧", "写日记了", "写成日记", "整理成日记", "整理日记",
             "出日记", "做成日记", "开始生成", "帮我生成", "直接生成", "可以生成了"
         ]
-        if explicitPhrases.contains(where: { normalized.contains($0) }) {
+        let enExplicitPhrases = [
+            "generate diary", "create diary", "write the diary", "write my diary",
+            "make the diary", "finish the diary", "turn this into a diary"
+        ]
+        if explicitPhrases.contains(where: { normalized.contains($0) })
+            || enExplicitPhrases.contains(where: { lowerSpaced.contains($0) }) {
             return true
         }
 
-        // e.g. "信息就这么多了" / "差不多了" combined with wrap-up cue
+        // e.g. "信息就这么多了" / "that's all" combined with wrap-up cue
         let wrapUpCues = ["就这么多", "就这些了", "差不多了", "说完了", "讲完了", "没别的事了", "没有别的了"]
         if wrapUpCues.contains(where: { normalized.contains($0) }) &&
             (normalized.contains("日记") || normalized.contains("生成") || normalized.contains("整理") || normalized.count <= 14) {
+            return true
+        }
+        let enWrapUpCues = ["that's all", "that's enough", "i'm done", "all done", "nothing else"]
+        if enWrapUpCues.contains(where: { lowerSpaced.contains($0) }) &&
+            (lowerSpaced.contains("diary") || lowerSpaced.contains("story") || text.count <= 28) {
             return true
         }
 
@@ -1080,7 +1191,7 @@ final class AppState {
 
     private func requestFollowUpReply(sessionID: UUID) {
         isAIThinking = true
-        aiThinkingStatusText = "正在认真倾听思考..."
+        aiThinkingStatusText = L("正在认真倾听思考...", "Listening & thinking...")
         lastFailedAction = nil
 
         let messagesSnapshot = messages
@@ -1132,7 +1243,7 @@ final class AppState {
                 }
             } catch {
                 guard self.currentSessionID == sessionID else { return }
-                let friendly = (error as? LocalizedError)?.errorDescription ?? "网络稍微有点慢，点一下按钮我再试一次哦。"
+                let friendly = (error as? LocalizedError)?.errorDescription ?? L("网络稍微有点慢，点一下按钮我再试一次哦。", "The network is a bit slow. Tap below and I'll try again.")
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                     self.isAIThinking = false
                     self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
@@ -1201,7 +1312,7 @@ final class AppState {
 
                 let diaryID = UUID()
                 let finalTitle = generated.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "温暖回忆日记"
+                    ? L("温暖回忆日记", "Warm Memory Diary")
                     : generated.title.trimmingCharacters(in: .whitespacesAndNewlines)
                 let shootingTime = generated.shootingTime.trimmingCharacters(in: .whitespacesAndNewlines)
                 let location = generated.location.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1255,7 +1366,10 @@ final class AppState {
 
                 let doneMsg = ChatMessage(
                     role: .assistant,
-                    text: "日记已完成！我已经把您讲的这些珍贵回忆和照片都整理成了《\(finalTitle)》并保存好了。",
+                    text: L(
+                        "日记已完成！我已经把您讲的这些珍贵回忆和照片都整理成了《\(finalTitle)》并保存好了。",
+                        "Your diary is ready! I've gathered your cherished story and photos into \"\(finalTitle)\" and saved it for you."
+                    ),
                     linkedDiaryID: diaryID
                 )
                 withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
@@ -1273,7 +1387,7 @@ final class AppState {
                     self.isGeneratingDiary = false
                     return
                 }
-                let friendly = (error as? LocalizedError)?.errorDescription ?? "整理日记时网络稍微慢了一点，点一下我再帮您生成哦。"
+                let friendly = (error as? LocalizedError)?.errorDescription ?? L("整理日记时网络稍微慢了一点，点一下我再帮您生成哦。", "The network was a bit slow while creating your diary. Tap below to try again.")
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                     self.isGeneratingDiary = false
                     self.messages.append(ChatMessage(role: .assistant, text: friendly, isError: true))
@@ -1366,7 +1480,7 @@ final class AppState {
             )
             LocalMemoirStore.saveDiaries(diaries)
         } catch {
-            let friendly = (error as? LocalizedError)?.errorDescription ?? "刚才修改时网络有点慢，您可以再说一次让我试试哦。"
+            let friendly = (error as? LocalizedError)?.errorDescription ?? L("刚才修改时网络有点慢，您可以再说一次让我试试哦。", "The network was a bit slow while editing. Please tell me your change again.")
             if let latestIndex = diaries.firstIndex(where: { $0.id == diaryID }) {
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) {
                     diaries[latestIndex].revisionHistory.append(
@@ -1417,7 +1531,7 @@ final class AppState {
 
         withAnimation(.easeInOut(duration: 0.2)) {
             isExportingSessionPDF = true
-            exportStatusText = "正在总结聊天记录并生成精美 PDF..."
+            exportStatusText = L("正在总结聊天记录并生成精美 PDF...", "Summarizing chat and generating PDF...")
         }
         defer {
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -1501,7 +1615,7 @@ final class AppState {
 
     func presentVoiceReview(
         transcript: String,
-        confirmButtonTitle: String = "确认发送",
+        confirmButtonTitle: String? = nil,
         customContext: String? = nil,
         capturedAudioURL: URL? = nil,
         capturedDuration: Double = 0,
@@ -1512,6 +1626,8 @@ final class AppState {
         UIApplication.dismissKeyboard()
         TextToSpeechService.shared.stop()
 
+        let resolvedConfirmTitle = confirmButtonTitle ?? L("确认发送", "Send")
+
         let recentDialogue: String = {
             if let customContext, !customContext.isEmpty {
                 return customContext
@@ -1519,7 +1635,7 @@ final class AppState {
             return messages
                 .filter { !$0.isError }
                 .suffix(4)
-                .map { ($0.role == .user ? "\(userProfile.displayName)：" : "助手：") + $0.text }
+                .map { ($0.role == .user ? "\(userProfile.displayName): " : L("助手：", "Assistant: ")) + $0.text }
                 .joined(separator: "\n")
         }()
 
@@ -1529,7 +1645,7 @@ final class AppState {
                 recentContext: recentDialogue,
                 knownMemory: sessionMemory,
                 globalFamilySummary: globalMemory.compactFamilyPromptSummary,
-                confirmButtonTitle: confirmButtonTitle,
+                confirmButtonTitle: resolvedConfirmTitle,
                 capturedAudioURL: capturedAudioURL,
                 capturedDuration: capturedDuration,
                 onConfirm: onConfirm
@@ -1642,13 +1758,15 @@ final class AppState {
             }
             // 3. Location + memory summary (without date crowding the front)
             if !sessionMemory.confirmedLocation.isEmpty {
-                return "\(sessionMemory.confirmedLocation)回忆"
+                return L("\(sessionMemory.confirmedLocation)回忆", "Memories at \(sessionMemory.confirmedLocation)")
             }
             // 4. First user message excerpt
             if let firstUser = messages.first(where: { $0.role == .user }) {
-                return String(firstUser.text.prefix(16))
+                return String(firstUser.text.prefix(24))
             }
-            return confirmedPhotos.count > 1 ? "分享了 \(confirmedPhotos.count) 张照片" : "照片回忆对话"
+            return confirmedPhotos.count > 1
+                ? L("分享了 \(confirmedPhotos.count) 张照片", "Shared \(confirmedPhotos.count) Photos")
+                : L("照片回忆对话", "Photo Memory Chat")
         }()
 
         var faceTagsMap: [String: [PhotoFaceTag]] = [:]

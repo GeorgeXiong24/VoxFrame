@@ -75,7 +75,7 @@ enum DocxGenerator {
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let collapsed = cleaned.replacingOccurrences(of: "  ", with: " ")
-        return collapsed.isEmpty ? "回忆日记" : String(collapsed.prefix(60))
+        return collapsed.isEmpty ? LBg("回忆日记", "Memoir Diary") : String(collapsed.prefix(60))
     }
 
     // MARK: - OOXML Parts
@@ -172,12 +172,13 @@ enum DocxGenerator {
         """
 
         // Subtitle metadata line (Shooting time + Location)
+        let isEn = AppLanguageSettings.currentLanguage.isEnglish
         var metaParts: [String] = []
         if !shootingTime.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            metaParts.append("拍摄时间：\(shootingTime)")
+            metaParts.append(isEn ? "Time: \(shootingTime)" : "拍摄时间：\(shootingTime)")
         }
         if !location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            metaParts.append("地点：\(location)")
+            metaParts.append(isEn ? "Location: \(location)" : "地点：\(location)")
         }
         if !metaParts.isEmpty {
             body += """
@@ -288,6 +289,7 @@ enum DocxGenerator {
         }
 
         // Warm Footer Signature
+        let footerSignature = LBg("—— 由「VoxFrame」整理珍藏", "— Curated with VoxFrame")
         body += """
         <w:p>
           <w:pPr>
@@ -301,7 +303,7 @@ enum DocxGenerator {
               <w:sz w:val="20"/>
               <w:szCs w:val="20"/>
             </w:rPr>
-            <w:t xml:space="preserve">—— 由「VoxFrame」整理珍藏</w:t>
+            <w:t xml:space="preserve">\(escapeXML(footerSignature))</w:t>
           </w:r>
         </w:p>
         """

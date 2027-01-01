@@ -9,11 +9,12 @@ enum SpeechSpeedPreset: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    @MainActor
     var title: String {
         switch self {
-        case .slow: return "慢一点"
-        case .gentle: return "温和适中"
-        case .normal: return "自然语速"
+        case .slow: return L("慢一点", "Slower")
+        case .gentle: return L("温和适中", "Gentle")
+        case .normal: return L("自然语速", "Natural")
         }
     }
 
@@ -51,6 +52,7 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
     let speakerID: Int
 
     /// Dynamically exposes only genuinely distinct bundled offline neural speakers.
+    @MainActor
     static var availablePresets: [OfflineVoiceStylePreset] {
         var list: [OfflineVoiceStylePreset] = []
 
@@ -58,9 +60,12 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
             list.append(
                 OfflineVoiceStylePreset(
                     id: "baker_warm",
-                    displayName: "标贝温柔女声",
-                    subtitle: "纯正普通话女声，柔和清晰、像晚辈陪您聊家常（极速出声）",
-                    badge: "默认推荐",
+                    displayName: L("标贝温柔女声", "Baker Warm Female"),
+                    subtitle: L(
+                        "纯正普通话女声，柔和清晰、像晚辈陪您聊家常（极速出声）",
+                        "Warm offline Mandarin female voice, clear and natural"
+                    ),
+                    badge: L("默认推荐", "Recommended"),
                     modelKind: .matchaBaker,
                     speakerID: 0
                 )
@@ -71,33 +76,33 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
             list.append(contentsOf: [
                 OfflineVoiceStylePreset(
                     id: "kokoro_zf_001",
-                    displayName: "清柔女声 · 小晴",
-                    subtitle: "Kokoro 多音色女声，清亮温婉、轻松亲切",
-                    badge: "女声",
+                    displayName: L("清柔女声 · 小晴", "Gentle Female · Qing"),
+                    subtitle: L("Kokoro 多音色女声，清亮温婉、轻松亲切", "Kokoro bright and warm female voice"),
+                    badge: L("女声", "Female"),
                     modelKind: .kokoroMultiLang,
                     speakerID: 3
                 ),
                 OfflineVoiceStylePreset(
                     id: "kokoro_zf_003",
-                    displayName: "知性女声 · 静雅",
-                    subtitle: "Kokoro 端庄温润女声，朗读长篇回忆日记格外有韵味",
-                    badge: "女声",
+                    displayName: L("知性女声 · 静雅", "Graceful Female · Jingya"),
+                    subtitle: L("Kokoro 端庄温润女声，朗读长篇回忆日记格外有韵味", "Kokoro poised female voice ideal for long stories"),
+                    badge: L("女声", "Female"),
                     modelKind: .kokoroMultiLang,
                     speakerID: 5
                 ),
                 OfflineVoiceStylePreset(
                     id: "kokoro_zm_009",
-                    displayName: "温暖男声 · 明朗",
-                    subtitle: "Kokoro 温和醇厚男声，沉稳舒心、字字清楚",
-                    badge: "男声",
+                    displayName: L("温暖男声 · 明朗", "Warm Male · Minglang"),
+                    subtitle: L("Kokoro 温和醇厚男声，沉稳舒心、字字清楚", "Kokoro warm and steady male voice"),
+                    badge: L("男声", "Male"),
                     modelKind: .kokoroMultiLang,
                     speakerID: 58
                 ),
                 OfflineVoiceStylePreset(
                     id: "kokoro_zm_010",
-                    displayName: "沉稳男声 · 志远",
-                    subtitle: "Kokoro 磁性质感男声，从容大气、适合朗读回忆录",
-                    badge: "男声",
+                    displayName: L("沉稳男声 · 志远", "Calm Male · Zhiyuan"),
+                    subtitle: L("Kokoro 磁性质感男声，从容大气、适合朗读回忆录", "Kokoro deep, calm male voice for memoirs"),
+                    badge: L("男声", "Male"),
                     modelKind: .kokoroMultiLang,
                     speakerID: 59
                 )
@@ -108,9 +113,9 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
             list.append(
                 OfflineVoiceStylePreset(
                     id: "baker_warm",
-                    displayName: "标贝温柔女声",
-                    subtitle: "纯正普通话离线神经女声",
-                    badge: "默认推荐",
+                    displayName: L("标贝温柔女声", "Baker Warm Female"),
+                    subtitle: L("纯正普通话离线神经女声", "Offline Mandarin neural female voice"),
+                    badge: L("默认推荐", "Recommended"),
                     modelKind: .matchaBaker,
                     speakerID: 0
                 )
@@ -120,6 +125,7 @@ struct OfflineVoiceStylePreset: Identifiable, Equatable {
         return list
     }
 
+    @MainActor
     static var defaultPreset: OfflineVoiceStylePreset {
         availablePresets[0]
     }
@@ -173,8 +179,11 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     }
 
     var currentActiveVoiceDisplayName: String {
+        if AppLanguageSettings.shared.isEnglish {
+            return "Apple English Voice"
+        }
         if useSystemAppleVoice || !isOfflineNeuralReady {
-            return "苹果系统语音"
+            return L("苹果系统语音", "Apple System Voice")
         }
         return currentStylePreset.displayName
     }
@@ -263,12 +272,15 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
             stop()
             return
         }
-        let sample = "您好呀，今天天气真不错，咱们一起慢慢聊聊这张照片里的故事吧！"
+        let sample = L(
+            "您好呀，今天天气真不错，咱们一起慢慢聊聊这张照片里的故事吧！",
+            "Hello there! What a lovely day to sit back and share the story behind this photo."
+        )
         speak(
             id: previewID,
             text: sample,
             overridePreset: preset,
-            forceOfflineNeural: true
+            forceOfflineNeural: !AppLanguageSettings.shared.isEnglish
         )
     }
 
@@ -288,13 +300,19 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         playbackGeneration += 1
         let currentGen = playbackGeneration
 
-        let shouldUseNeural = (forceOfflineNeural || !useSystemAppleVoice) && OfflineNeuralTTSEngine.areModelFilesBundled
+        let preset = overridePreset ?? currentStylePreset
+        let isEnglishText = !cleaned.containsCJK
+        // Matcha Baker is a Mandarin-only model; route English text to Apple's natural on-device English voice.
+        let modelSupportsText = (preset.modelKind == .kokoroMultiLang) || !isEnglishText
+        let shouldUseNeural = (forceOfflineNeural || !useSystemAppleVoice)
+            && OfflineNeuralTTSEngine.areModelFilesBundled
+            && modelSupportsText
+            && !(AppLanguageSettings.shared.isEnglish && isEnglishText && preset.modelKind == .matchaBaker)
         guard shouldUseNeural else {
             speakWithOfflineAppleFallback(id: id, text: cleaned)
             return
         }
 
-        let preset = overridePreset ?? currentStylePreset
         let speed = overrideSpeed ?? speedPreset.neuralSpeed
         let silenceScale = overrideSilenceScale ?? speedPreset.neuralSilenceScale
         let chunks = splitIntoSpeechChunks(cleaned)
@@ -591,7 +609,7 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? session.setActive(true)
 
-        let selectedVoice = resolveBestAppleChineseVoice()
+        let selectedVoice = text.containsCJK ? resolveBestAppleChineseVoice() : resolveBestAppleEnglishVoice()
         let paragraphs = text
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -627,6 +645,35 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
         return best ?? AVSpeechSynthesisVoice(language: "zh-CN")
     }
 
+    private func resolveBestAppleEnglishVoice() -> AVSpeechSynthesisVoice? {
+        let englishVoices = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+            let lang = voice.language.lowercased()
+            let id = voice.identifier.lowercased()
+            guard lang.hasPrefix("en-us") || lang.hasPrefix("en-gb") else { return false }
+            return !id.contains("eloquence") && !id.contains("novelty")
+        }
+
+        let best = englishVoices.max { lhs, rhs in
+            appleEnglishVoiceScore(lhs) < appleEnglishVoiceScore(rhs)
+        }
+        return best ?? AVSpeechSynthesisVoice(language: "en-US")
+    }
+
+    private func appleEnglishVoiceScore(_ voice: AVSpeechSynthesisVoice) -> Int {
+        var score = 0
+        let id = voice.identifier.lowercased()
+        switch voice.quality {
+        case .premium: score += 200
+        case .enhanced: score += 140
+        default: score += 10
+        }
+        if id.contains("siri") { score += 100 }
+        if voice.language.lowercased().hasPrefix("en-us") { score += 25 }
+        if voice.gender == .female { score += 15 }
+        if id.contains("ava") || id.contains("zoe") || id.contains("samantha") || id.contains("allison") { score += 25 }
+        return score
+    }
+
     private func appleVoiceScore(_ voice: AVSpeechSynthesisVoice) -> Int {
         var score = 0
         let id = voice.identifier.lowercased()
@@ -643,14 +690,15 @@ final class TextToSpeechService: NSObject, AVAudioPlayerDelegate, AVSpeechSynthe
     }
 
     private func sanitizeForNaturalSpeech(_ text: String) -> String {
+        let waveReplacement = text.containsCJK ? "。" : "."
         return text
             .replacingOccurrences(of: "《", with: "")
             .replacingOccurrences(of: "》", with: "")
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "「", with: "")
             .replacingOccurrences(of: "」", with: "")
-            .replacingOccurrences(of: "~", with: "。")
-            .replacingOccurrences(of: "～", with: "。")
+            .replacingOccurrences(of: "~", with: waveReplacement)
+            .replacingOccurrences(of: "～", with: waveReplacement)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

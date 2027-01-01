@@ -256,7 +256,12 @@ struct MainChatView: View {
                             faceTaggingTarget = nil
                         }
                         if namedCount > 0 {
-                            showToast("已记住这 \(namedCount) 位亲友，聊起来我都会认得他们哦")
+                            showToast(L(
+                                "已记住这 \(namedCount) 位亲友，聊起来我都会认得他们哦",
+                                namedCount == 1
+                                    ? "Remembered 1 person — I'll recognize them in our chat!"
+                                    : "Remembered \(namedCount) people — I'll recognize them in our chat!"
+                            ))
                         }
                     },
                     onDismiss: {
@@ -327,11 +332,15 @@ struct MainChatView: View {
                 )
                 .shadow(color: Color.black.opacity(0.08), radius: 14, x: 0, y: 6)
 
-            Text("你好，\(appState.userProfile.displayName)！\n今天想聊点啥？")
+            Text(L(
+                "你好，\(appState.userProfile.displayName)！\n今天想聊点啥？",
+                "Hello, \(appState.userProfile.displayName)!\nWhat shall we talk about today?"
+            ))
                 .font(.system(size: fontSettings.scaled(26), weight: .bold, design: .rounded))
                 .foregroundStyle(AppTheme.primaryText)
                 .multilineTextAlignment(.center)
                 .lineSpacing(6)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 26)
         }
         .offset(y: isGreetingCentered ? -(screenHeight * 0.14) : -(screenHeight * 0.68))
@@ -363,7 +372,7 @@ struct MainChatView: View {
                     .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(ScalePressButtonStyle())
-            .accessibilityLabel("打开历史记录侧边栏")
+            .accessibilityLabel(L("打开历史记录侧边栏", "Open chat history sidebar"))
 
             Spacer()
 
@@ -385,7 +394,7 @@ struct MainChatView: View {
                     .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 2)
             }
             .buttonStyle(ScalePressButtonStyle())
-            .accessibilityLabel("语音播报与音色设置")
+            .accessibilityLabel(L("语音播报与音色设置", "Language, text size & voice settings"))
 
             // New Chat button
             if appState.hasActiveConversation {
@@ -397,8 +406,9 @@ struct MainChatView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "square.and.pencil")
                             .font(.system(size: 16, weight: .semibold))
-                        Text("新对话")
+                        Text(L("新对话", "New Chat"))
                             .font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(AppTheme.primaryText)
                     .padding(.horizontal, 15)
@@ -443,9 +453,12 @@ struct MainChatView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(appState.confirmedPhotos.count > 1 ? "已选 \(appState.confirmedPhotos.count) 张照片" : "已选照片")
+                    Text(appState.confirmedPhotos.count > 1
+                         ? L("已选 \(appState.confirmedPhotos.count) 张照片", "\(appState.confirmedPhotos.count) Photos")
+                         : L("已选照片", "Selected Photo"))
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(AppTheme.primaryText)
+                        .lineLimit(1)
 
                     let metaLine = [appState.sessionMemory.confirmedTime, appState.sessionMemory.confirmedLocation]
                         .filter { !$0.isEmpty }
@@ -461,8 +474,9 @@ struct MainChatView: View {
                 Spacer(minLength: 6)
 
                 HStack(spacing: 4) {
-                    Text("展开照片")
+                    Text(L("展开照片", "Show"))
                         .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
                 }
@@ -471,6 +485,7 @@ struct MainChatView: View {
                 .padding(.vertical, 6)
                 .background(AppTheme.accentSoftFill)
                 .clipShape(Capsule())
+                .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -540,7 +555,9 @@ struct MainChatView: View {
                                     }
                                 } label: {
                                     Label(
-                                        namedFaces > 0 ? "已认亲 \(namedFaces)/\(totalFaces)" : "点脸认亲(\(totalFaces)人)",
+                                        namedFaces > 0
+                                            ? L("已认亲 \(namedFaces)/\(totalFaces)", "Tagged \(namedFaces)/\(totalFaces)")
+                                            : L("点脸认亲(\(totalFaces)人)", "Tag People (\(totalFaces))"),
                                         systemImage: "person.crop.rectangle.badge.plus"
                                     )
                                     .font(.system(size: 13.5, weight: .semibold))
@@ -563,8 +580,9 @@ struct MainChatView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("收起")
+                            Text(L("收起", "Hide"))
                                 .font(.system(size: 13.5, weight: .semibold))
+                                .lineLimit(1)
                             Image(systemName: "chevron.up")
                                 .font(.system(size: 11.5, weight: .semibold))
                         }
@@ -575,7 +593,8 @@ struct MainChatView: View {
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("收起顶部照片与时间信息")
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityLabel(L("收起顶部照片与时间信息", "Collapse photo header"))
                 }
                 .padding(.horizontal, 18)
             }
@@ -611,7 +630,7 @@ struct MainChatView: View {
                             }
 
                             if appState.isGeneratingDiary {
-                                aiStatusBubble(text: "正在总结并生成日记...", isDiaryProgress: true)
+                                aiStatusBubble(text: L("正在总结并生成日记...", "Writing your memoir diary..."), isDiaryProgress: true)
                                     .id("diary_gen_anchor")
                                     .transition(.opacity.combined(with: .scale(scale: 0.97)))
                             }
@@ -671,7 +690,7 @@ struct MainChatView: View {
                         .padding(.trailing, 18)
                         .padding(.bottom, 12)
                         .transition(.scale(scale: 0.82).combined(with: .opacity))
-                        .accessibilityLabel("回到最新对话")
+                        .accessibilityLabel(L("回到最新对话", "Scroll to latest messages"))
                     }
                 }
                 .onAppear {
@@ -730,7 +749,10 @@ struct MainChatView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text("原声已留存 \(Int(max(1, clip.durationSeconds.rounded())))秒")
+                            Text(L(
+                                "原声已留存 \(Int(max(1, clip.durationSeconds.rounded())))秒",
+                                "Voice saved · \(Int(max(1, clip.durationSeconds.rounded())))s"
+                            ))
                                 .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                         }
                         .foregroundStyle(Color.white.opacity(0.84))
@@ -772,27 +794,30 @@ struct MainChatView: View {
                                         .fill(AppTheme.accentSoftFill)
                                         .frame(width: 42, height: 42)
                                     Image(systemName: "book.pages.fill")
-                                        .font(.system(size: 19, weight: .semibold))
+                                        .font(.system(size: fontSettings.scaled(19, maxScale: 1.25), weight: .semibold))
                                         .foregroundStyle(AppTheme.accent)
                                 }
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("查看这篇日记")
-                                        .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(L("查看这篇日记", "View This Diary"))
+                                        .font(.system(size: fontSettings.scaled(17.5), weight: .bold, design: .rounded))
                                         .foregroundStyle(AppTheme.primaryText)
-                                    Text("点击阅读图文并可随时修改")
-                                        .font(.system(size: 13.5))
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(L("点击阅读图文并可随时修改", "Tap to read, listen, or edit anytime"))
+                                        .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.45)))
                                         .foregroundStyle(AppTheme.secondaryText)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-
-                                Spacer()
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
                                 Image(systemName: "arrow.right")
-                                    .font(.system(size: 16, weight: .bold))
+                                    .font(.system(size: fontSettings.scaled(16, maxScale: 1.25), weight: .bold))
                                     .foregroundStyle(AppTheme.accent)
                             }
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
+                            .padding(.vertical, 12)
                             .background(AppTheme.background)
                             .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                             .overlay(
@@ -810,13 +835,14 @@ struct MainChatView: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 15, weight: .semibold))
-                                Text("再试一次")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: fontSettings.scaled(15, maxScale: 1.3), weight: .semibold))
+                                Text(L("再试一次", "Try Again"))
+                                    .font(.system(size: fontSettings.scaled(16, maxScale: 1.4), weight: .semibold))
                             }
                             .foregroundStyle(AppTheme.accent)
-                            .padding(.horizontal, 15)
-                            .frame(height: 40)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 40)
                             .background(AppTheme.accentSoftFill)
                             .clipShape(Capsule())
                         }
@@ -840,10 +866,12 @@ struct MainChatView: View {
                                             .tint(AppTheme.accent)
                                     } else {
                                         Image(systemName: isSpeaking ? "stop.circle.fill" : "speaker.wave.2")
-                                            .font(.system(size: 13.5, weight: .medium))
+                                            .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.35), weight: .medium))
                                     }
-                                    Text(isLoadingVoice ? "准备中" : (isSpeaking ? "停止" : "朗读"))
-                                        .font(.system(size: 13.5, weight: .medium))
+                                    Text(isLoadingVoice
+                                         ? L("准备中", "Loading")
+                                         : (isSpeaking ? L("停止", "Stop") : L("朗读", "Listen")))
+                                        .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.35), weight: .medium))
                                 }
                                 .foregroundStyle((isSpeaking || isLoadingVoice) ? AppTheme.accent : AppTheme.secondaryText.opacity(0.85))
                                 .padding(.horizontal, 8)
@@ -889,14 +917,15 @@ struct MainChatView: View {
                     ProgressView()
                         .tint(AppTheme.accent)
                     Text(text)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: fontSettings.scaled(17, maxScale: 1.4), weight: .semibold))
                         .foregroundStyle(isDiaryProgress ? AppTheme.accent : AppTheme.primaryText)
                 }
 
                 if isDiaryProgress {
-                    Text("正在为您整理照片与回忆，请稍候片刻...")
-                        .font(.system(size: 14.5))
+                    Text(L("正在为您整理照片与回忆，请稍候片刻...", "Gathering your photos and memories — just a moment..."))
+                        .font(.system(size: fontSettings.scaled(14.5, maxScale: 1.4)))
                         .foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 16)
@@ -917,7 +946,11 @@ struct MainChatView: View {
     @ViewBuilder
     private var wideActionBarSlot: some View {
         if !appState.hasActiveConversation && !isOrbInFlight {
-            HStack(spacing: 10) {
+            let pickPhotosLabel = L("相册选照", "Pick Photos")
+            let pickIconSize = fontSettings.scaled(19, maxScale: 1.25)
+            let pickTextSize = fontSettings.scaled(17.5, maxScale: 1.35)
+            let stackHomeActions = fontSettings.scale >= 1.35
+            let homeActionsContent = Group {
                 PhotosPicker(
                     selection: $selectedPhotoItems,
                     maxSelectionCount: 9,
@@ -926,17 +959,18 @@ struct MainChatView: View {
                 ) {
                     HStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 19, weight: .semibold))
+                            .font(.system(size: pickIconSize, weight: .semibold))
                             .foregroundStyle(.white)
 
-                        Text("相册选照")
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                        Text(pickPhotosLabel)
+                            .font(.system(size: pickTextSize, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 58)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 58)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(AppTheme.accentGradient)
@@ -953,17 +987,18 @@ struct MainChatView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "camera.viewfinder")
-                            .font(.system(size: 19, weight: .semibold))
+                            .font(.system(size: fontSettings.scaled(19, maxScale: 1.25), weight: .semibold))
                             .foregroundStyle(AppTheme.accent)
 
-                        Text("拍纸质老照")
-                            .font(.system(size: 17.5, weight: .bold, design: .rounded))
+                        Text(L("拍纸质老照", "Scan Print"))
+                            .font(.system(size: fontSettings.scaled(17.5, maxScale: 1.35), weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 58)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 58)
                     .background(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(AppTheme.cardSurface)
@@ -975,28 +1010,36 @@ struct MainChatView: View {
                     .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 3)
                 }
                 .buttonStyle(ScalePressButtonStyle())
-                .accessibilityLabel("用相机翻拍纸质老照片并自动裁边摆正")
+                .accessibilityLabel(L("用相机翻拍纸质老照片并自动裁边摆正", "Scan a printed old photo with auto-crop"))
+            }
+
+            if stackHomeActions {
+                VStack(spacing: 10) { homeActionsContent }
+            } else {
+                HStack(spacing: 10) { homeActionsContent }
             }
         } else if appState.shouldShowFinishChatButton {
-            // 50/50 split bar — Left: "差不多就这么多信息" | Right: "补充更多信息"
-            HStack(spacing: 10) {
+            // Stacks vertically at larger font sizes so "生成日记" & "补充更多信息" truly scale up with zero squishing
+            let stackFinishButtons = fontSettings.scale >= 1.18
+            let finishButtonsContent = Group {
                 Button {
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     dismissKeyboard()
                     appState.generateDiaryFromCurrentConversation()
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: "book.closed.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("差不多就这么多信息")
-                            .font(.system(size: 16, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .font(.system(size: fontSettings.scaled(16, maxScale: 1.35), weight: .semibold))
+                        Text(L("差不多就这么多信息", "Create Diary"))
+                            .font(.system(size: fontSettings.scaled(16), weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(stackFinishButtons ? 2 : 1)
+                            .minimumScaleFactor(stackFinishButtons ? 0.90 : 0.80)
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity, minHeight: 52)
                     .background(
                         RoundedRectangle(cornerRadius: 17, style: .continuous)
                             .fill(AppTheme.accent)
@@ -1009,20 +1052,21 @@ struct MainChatView: View {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     appState.beginAddingMoreDetails()
                     inputFocusTrigger += 1
-                    showToast("请继续打字或按住说话，补充更多回忆细节")
+                    showToast(L("请继续打字或按住说话，补充更多回忆细节", "Keep typing or hold to speak to add more details"))
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: "plus.bubble")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("补充更多信息")
-                            .font(.system(size: 16, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                            .font(.system(size: fontSettings.scaled(16, maxScale: 1.35), weight: .semibold))
+                        Text(L("补充更多信息", "Add Details"))
+                            .font(.system(size: fontSettings.scaled(16), weight: .semibold))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(stackFinishButtons ? 2 : 1)
+                            .minimumScaleFactor(stackFinishButtons ? 0.90 : 0.80)
                     }
                     .foregroundStyle(AppTheme.primaryText)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .frame(maxWidth: .infinity, minHeight: 52)
                     .background(
                         RoundedRectangle(cornerRadius: 17, style: .continuous)
                             .fill(AppTheme.cardSurface)
@@ -1035,35 +1079,79 @@ struct MainChatView: View {
                 }
                 .buttonStyle(ScalePressButtonStyle())
             }
+
+            Group {
+                if stackFinishButtons {
+                    VStack(spacing: 10) { finishButtonsContent }
+                } else {
+                    HStack(spacing: 10) { finishButtonsContent }
+                }
+            }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if appState.isAddingMoreDetails && !appState.isGeneratingDiary && !appState.isAIThinking {
-            HStack(spacing: 10) {
-                Text("正在补充更多细节，说完即可生成日记")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Button {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    dismissKeyboard()
-                    appState.generateDiaryFromCurrentConversation()
-                } label: {
-                    Text("生成日记")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 6)
-                        .background(AppTheme.accent)
-                        .clipShape(Capsule())
+            let stackAddingBar = fontSettings.scale >= 1.18
+            Group {
+                if stackAddingBar {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L("正在补充更多细节，说完即可生成日记", "Add more details, then create your diary"))
+                            .font(.system(size: fontSettings.scaled(14, maxScale: 1.4), weight: .medium))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            dismissKeyboard()
+                            appState.generateDiaryFromCurrentConversation()
+                        } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "book.closed.fill")
+                                    .font(.system(size: fontSettings.scaled(15, maxScale: 1.35), weight: .semibold))
+                                Text(L("生成日记", "Create Diary"))
+                                    .font(.system(size: fontSettings.scaled(16), weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity)
+                            .background(AppTheme.accent)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                    }
+                    .padding(14)
+                } else {
+                    HStack(spacing: 10) {
+                        Text(L("正在补充更多细节，说完即可生成日记", "Add more details, then create your diary"))
+                            .font(.system(size: fontSettings.scaled(14), weight: .medium))
+                            .foregroundStyle(AppTheme.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                        Spacer(minLength: 4)
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            dismissKeyboard()
+                            appState.generateDiaryFromCurrentConversation()
+                        } label: {
+                            Text(L("生成日记", "Create"))
+                                .font(.system(size: fontSettings.scaled(14.5), weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(AppTheme.accent)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 }
-                .buttonStyle(ScalePressButtonStyle())
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
             .background(AppTheme.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
             )
             .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -1076,8 +1164,12 @@ struct MainChatView: View {
         HStack(alignment: .bottom, spacing: 10) {
             VoiceCapableInputBar(
                 text: $messageText,
-                placeholderFocused: appState.isAddingMoreDetails ? "说说您想补充的更多细节..." : "说点什么，聊聊这段回忆...",
-                placeholderIdle: appState.isAddingMoreDetails ? "按住说话，或点右侧免按畅聊" : "按住说话，或点右侧畅聊",
+                placeholderFocused: appState.isAddingMoreDetails
+                    ? L("说说您想补充的更多细节...", "Add any extra details...")
+                    : L("说点什么，聊聊这段回忆...", "Share something about this memory..."),
+                placeholderIdle: appState.isAddingMoreDetails
+                    ? L("按住说话，或点右侧免按畅聊", "Hold to speak, or tap Talk")
+                    : L("按住说话，或点右侧畅聊", "Hold to speak, or tap Talk"),
                 isDisabled: appState.isGeneratingDiary,
                 showHandsFreeButton: true,
                 captureOriginalAudio: true,
@@ -1089,7 +1181,7 @@ struct MainChatView: View {
                 onVoiceCaptureReady: { capture in
                     appState.presentVoiceReview(
                         transcript: capture.transcript,
-                        confirmButtonTitle: "确认发送",
+                        confirmButtonTitle: L("确认发送", "Send"),
                         capturedAudioURL: capture.tempAudioURL,
                         capturedDuration: capture.duration
                     ) { confirmedText, savedClip in
@@ -1133,7 +1225,7 @@ struct MainChatView: View {
                 }
                 .buttonStyle(ScalePressButtonStyle())
                 .matchedGeometryEffect(id: "photoPickerButton", in: photoFlowNamespace)
-                .accessibilityLabel("添加更多照片")
+                .accessibilityLabel(L("添加更多照片", "Add more photos"))
             }
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.84), value: appState.hasActiveConversation)
@@ -1263,7 +1355,7 @@ struct MainChatView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "photo.stack.fill")
                                 .font(.system(size: 12.5, weight: .semibold))
-                            Text("\(appState.confirmedPhotos.count) 张")
+                            Text(L("\(appState.confirmedPhotos.count) 张", "\(appState.confirmedPhotos.count)"))
                                 .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                         }
                         .foregroundStyle(.white)
@@ -1328,7 +1420,7 @@ struct MainChatView: View {
                                 .scaleEffect(1.35)
                                 .tint(AppTheme.accent)
 
-                            Text("正在读取照片信息...")
+                            Text(L("正在读取照片信息...", "Loading photo details..."))
                                 .font(.system(size: 18, weight: .semibold, design: .rounded))
                                 .foregroundStyle(AppTheme.primaryText)
                         }
@@ -1347,9 +1439,13 @@ struct MainChatView: View {
 
                         VStack(spacing: 16) {
                             VStack(spacing: 5) {
-                                Text(pendingCount == 1 ? "确认聊聊这张照片吗？" : "确认聊聊这 \(pendingCount) 张照片吗？")
-                                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                                Text(pendingCount == 1
+                                     ? L("确认聊聊这张照片吗？", "Chat about this photo?")
+                                     : L("确认聊聊这 \(pendingCount) 张照片吗？", "Chat about these \(pendingCount) photos?"))
+                                    .font(.system(size: 20.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(AppTheme.primaryText)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
 
                                 if previewMeta.hasAnyInfo {
                                     Text(previewMeta.conciseDescription)
@@ -1358,9 +1454,12 @@ struct MainChatView: View {
                                         .multilineTextAlignment(.center)
                                         .lineLimit(2)
                                 } else {
-                                    Text(pendingCount == 1 ? "轻点照片可全屏放大" : "左右滑动切换 · 轻点照片全屏放大")
+                                    Text(pendingCount == 1
+                                         ? L("轻点照片可全屏放大", "Tap photo to zoom in")
+                                         : L("左右滑动切换 · 轻点照片全屏放大", "Swipe to browse · Tap to zoom"))
                                         .font(.system(size: 14.5))
                                         .foregroundStyle(AppTheme.secondaryText)
+                                        .multilineTextAlignment(.center)
                                 }
                             }
 
@@ -1371,7 +1470,7 @@ struct MainChatView: View {
                                     .frame(maxWidth: imageMaxWidth, maxHeight: imageMaxHeight)
                                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                                     .overlay(alignment: .bottomTrailing) {
-                                        Label("放大预览", systemImage: "arrow.up.left.and.arrow.down.right")
+                                        Label(L("放大预览", "Zoom"), systemImage: "arrow.up.left.and.arrow.down.right")
                                             .font(.system(size: 12.5, weight: .semibold))
                                             .foregroundStyle(.white)
                                             .padding(.horizontal, 10)
@@ -1427,7 +1526,7 @@ struct MainChatView: View {
                                             .background(AppTheme.surfaceMuted)
                                             .clipShape(Capsule())
 
-                                        Text("点图可全屏放大")
+                                        Text(L("点图可全屏放大", "Tap photo to zoom"))
                                             .font(.system(size: 13.5, weight: .medium))
                                             .foregroundStyle(AppTheme.accent)
                                     }
@@ -1455,9 +1554,16 @@ struct MainChatView: View {
                                         Image(systemName: "person.crop.rectangle.badge.plus")
                                             .font(.system(size: 16, weight: .semibold))
                                         Text(namedFaces > 0
-                                             ? "已认出 \(namedFaces)/\(totalFaces) 位亲友 · 点此继续标注"
-                                             : "检测到 \(totalFaces) 位人物 · 点脸认亲（可选）")
-                                            .font(.system(size: 15.5, weight: .semibold, design: .rounded))
+                                             ? L("已认出 \(namedFaces)/\(totalFaces) 位亲友 · 点此继续标注", "Tagged \(namedFaces)/\(totalFaces) · Tap to edit")
+                                             : L(
+                                                "检测到 \(totalFaces) 位人物 · 点脸认亲（可选）",
+                                                totalFaces == 1
+                                                    ? "1 face found · Tag person (optional)"
+                                                    : "\(totalFaces) faces found · Tag people (optional)"
+                                             ))
+                                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.80)
                                     }
                                     .foregroundStyle(AppTheme.accent)
                                     .padding(.horizontal, 14)
@@ -1479,9 +1585,12 @@ struct MainChatView: View {
                                         confirmationPageIndex = 0
                                     }
                                 } label: {
-                                    Text("重新选择")
-                                        .font(.system(size: 17.5, weight: .semibold))
+                                    Text(L("重新选择", "Reselect"))
+                                        .font(.system(size: 17, weight: .semibold))
                                         .foregroundStyle(AppTheme.primaryText)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                        .padding(.horizontal, 8)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 52)
                                         .background(AppTheme.surfaceMuted)
@@ -1496,9 +1605,14 @@ struct MainChatView: View {
                                     isPhotoHeaderCollapsed = false
                                     appState.confirmPendingPhotosAndAnalyze()
                                 } label: {
-                                    Text(pendingCount == 1 ? "确认照片" : "确认 \(pendingCount) 张")
-                                        .font(.system(size: 17.5, weight: .semibold))
+                                    Text(pendingCount == 1
+                                         ? L("确认照片", "Use Photo")
+                                         : L("确认 \(pendingCount) 张", "Use \(pendingCount) Photos"))
+                                        .font(.system(size: 17, weight: .semibold))
                                         .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
+                                        .padding(.horizontal, 8)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 52)
                                         .background(AppTheme.accent)
@@ -1544,34 +1658,33 @@ struct MainChatView: View {
                 let cardHeight = cardWidth * 3.0 / 4.0
 
                 VStack(spacing: 0) {
-                    HStack {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            dismissPhotoGallery(animated: true)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "chevron.left")
-                                    .font(.system(size: 17, weight: .semibold))
-                                Text("返回")
-                                    .font(.system(size: 17, weight: .semibold))
+                    ZStack {
+                        HStack {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dismissPhotoGallery(animated: true)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 17, weight: .semibold))
+                                    Text(L("返回", "Back"))
+                                        .font(.system(size: 17, weight: .semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 15)
+                                .frame(height: 44)
+                                .background(Color.white.opacity(0.18))
+                                .clipShape(Capsule())
                             }
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 15)
-                            .frame(height: 44)
-                            .background(Color.white.opacity(0.18))
-                            .clipShape(Capsule())
+                            .buttonStyle(ScalePressButtonStyle())
+
+                            Spacer()
                         }
-                        .buttonStyle(ScalePressButtonStyle())
 
-                        Spacer()
-
-                        Text("共 \(appState.confirmedPhotos.count) 张照片")
+                        Text(L("共 \(appState.confirmedPhotos.count) 张照片", "\(appState.confirmedPhotos.count) Photos"))
                             .font(.system(size: 19, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-
-                        Spacer()
-
-                        Color.clear.frame(width: 84, height: 44)
+                            .allowsHitTesting(false)
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 10)
@@ -1727,7 +1840,7 @@ struct MainChatView: View {
                     if let pending {
                         appState.pendingPhotoItems = [pending]
                     } else {
-                        showToast("读取这张老照片稍微慢了一点，请再点一次哦")
+                        showToast(L("读取这张老照片稍微慢了一点，请再点一次哦", "Loading this photo took too long. Please tap again."))
                     }
                 }
             }

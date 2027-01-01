@@ -68,9 +68,11 @@ struct VoiceTranscriptReviewOverlay: View {
                             Image(systemName: "bubble.left.and.text.bubble.right.fill")
                                 .font(.system(size: 19, weight: .bold))
                                 .foregroundStyle(AppTheme.accent)
-                            Text("核对一下您刚才的话")
-                                .font(.system(size: 21, weight: .bold, design: .rounded))
+                            Text(L("核对一下您刚才的话", "Review What You Said"))
+                                .font(.system(size: 20.5, weight: .bold, design: .rounded))
                                 .foregroundStyle(AppTheme.primaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
 
                         Spacer(minLength: 8)
@@ -86,7 +88,7 @@ struct VoiceTranscriptReviewOverlay: View {
                                 .background(AppTheme.surfaceMuted)
                                 .clipShape(Circle())
                         }
-                        .accessibilityLabel("取消发送")
+                        .accessibilityLabel(L("取消发送", "Cancel"))
                     }
 
                     // 1. Proactive AI Clarifying Question Bubble (Human-like warm check!)
@@ -100,7 +102,7 @@ struct VoiceTranscriptReviewOverlay: View {
                         HStack(spacing: 10) {
                             ProgressView()
                                 .tint(AppTheme.accent)
-                            Text("正在听懂您的回答并帮您修改...")
+                            Text(L("正在听懂您的回答并帮您修改...", "Updating your transcript..."))
                                 .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundStyle(AppTheme.accent)
                         }
@@ -155,9 +157,12 @@ struct VoiceTranscriptReviewOverlay: View {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             closeOverlay()
                         } label: {
-                            Text("重说 / 取消")
-                                .font(.system(size: 17.5, weight: .semibold))
+                            Text(L("重说 / 取消", "Redo / Cancel"))
+                                .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(AppTheme.primaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
+                                .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 52)
                                 .background(AppTheme.surfaceMuted)
@@ -194,9 +199,12 @@ struct VoiceTranscriptReviewOverlay: View {
                                 Image(systemName: "paperplane.fill")
                                     .font(.system(size: 16, weight: .semibold))
                                 Text(session.confirmButtonTitle)
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(size: 17.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
                             .background(
@@ -258,9 +266,10 @@ struct VoiceTranscriptReviewOverlay: View {
             HStack(spacing: 10) {
                 ProgressView()
                     .tint(AppTheme.accent)
-                Text("小助手正在核对细节，看看有没有听岔的地方...")
+                Text(L("小助手正在核对细节，看看有没有听岔的地方...", "Checking details to make sure everything was heard right..."))
                     .font(.system(size: 15.5, weight: .medium))
                     .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
@@ -307,7 +316,9 @@ struct VoiceTranscriptReviewOverlay: View {
                         .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isSpeaking ? "停止播报问题" : "播报小助手的核对问题")
+                    .accessibilityLabel(isSpeaking
+                                        ? L("停止播报问题", "Stop reading question")
+                                        : L("播报小助手的核对问题", "Read assistant's check aloud"))
                 }
 
                 // One-tap smart fix button when AI has a high-confidence dialect correction guess
@@ -322,8 +333,11 @@ struct VoiceTranscriptReviewOverlay: View {
                             currentText = suggestion
                             aiNeedsClarification = false
                             aiSuggestedText = nil
-                            aiQuestionText = "太好啦！已经按这个意思帮您改准确了，看看现在没问题就可以直接发送啦～"
-                            changeSummaryBadge = "已一键采纳建议修改"
+                            aiQuestionText = L(
+                                "太好啦！已经按这个意思帮您改准确了，看看现在没问题就可以直接发送啦～",
+                                "Great! I've updated it for you. If it looks good, go ahead and tap send."
+                            )
+                            changeSummaryBadge = L("已一键采纳建议修改", "Suggested correction applied")
                             didHighlightUpdate = true
                         }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
@@ -335,7 +349,7 @@ struct VoiceTranscriptReviewOverlay: View {
                         HStack(spacing: 6) {
                             Image(systemName: "wand.and.stars")
                                 .font(.system(size: 14, weight: .semibold))
-                            Text("没错，直接改成：\(suggestion)")
+                            Text(L("没错，直接改成：\(suggestion)", "Yes, update to: \(suggestion)"))
                                 .font(.system(size: 15, weight: .semibold))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -380,9 +394,10 @@ struct VoiceTranscriptReviewOverlay: View {
     private var enlargedTranscriptCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("您刚才说的文字（放大显示）")
+                Text(L("您刚才说的文字（放大显示）", "Your Transcript"))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(AppTheme.secondaryText)
+                    .lineLimit(1)
 
                 Spacer()
 
@@ -397,8 +412,9 @@ struct VoiceTranscriptReviewOverlay: View {
                     HStack(spacing: 4) {
                         Image(systemName: isManualEditing ? "checkmark" : "pencil")
                             .font(.system(size: 12.5, weight: .semibold))
-                        Text(isManualEditing ? "完成编辑" : "手动微调")
+                        Text(isManualEditing ? L("完成编辑", "Done") : L("手动微调", "Edit"))
                             .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(AppTheme.accent)
                     .padding(.horizontal, 10)
@@ -407,6 +423,7 @@ struct VoiceTranscriptReviewOverlay: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(isApplyingCorrection || isRecordingCorrection)
             }
 
@@ -425,7 +442,7 @@ struct VoiceTranscriptReviewOverlay: View {
                                 isEditorFocused = false
                                 isManualEditing = false
                             } label: {
-                                Label("收起键盘", systemImage: "keyboard.chevron.compact.down")
+                                Label(L("收起键盘", "Hide"), systemImage: "keyboard.chevron.compact.down")
                                     .font(.system(size: 15, weight: .semibold))
                                     .foregroundStyle(AppTheme.accent)
                             }
@@ -479,9 +496,11 @@ struct VoiceTranscriptReviewOverlay: View {
                     }
 
                     if isCancellingCorrection {
-                        Text("松开取消本次回答")
-                            .font(.system(size: 18, weight: .bold))
+                        Text(L("松开取消本次回答", "Release to cancel"))
+                            .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     } else {
                         VoiceWaveformCapsuleView(audioLevel: speechService.audioLevel)
                             .frame(height: 26)
@@ -489,9 +508,10 @@ struct VoiceTranscriptReviewOverlay: View {
 
                     Spacer(minLength: 4)
 
-                    Text(isCancellingCorrection ? "取消" : "松开修改")
-                        .font(.system(size: 16, weight: .semibold))
+                    Text(isCancellingCorrection ? L("取消", "Cancel") : L("松开修改", "Release"))
+                        .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.95))
+                        .fixedSize()
                 }
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
@@ -511,12 +531,20 @@ struct VoiceTranscriptReviewOverlay: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(aiNeedsClarification ? "按住回答小助手，帮您改准确" : "按住告诉 AI 哪里需要修改")
-                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                        Text(aiNeedsClarification
+                             ? L("按住回答小助手，帮您改准确", "Hold to answer & fix")
+                             : L("按住告诉 AI 哪里需要修改", "Hold to tell AI what to fix"))
+                            .font(.system(size: 17.5, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.accent)
-                        Text(aiNeedsClarification ? "直接像聊天一样回答就行，不用打字" : "例如：「不是洗胡，是西湖」或补充一句话")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                        Text(aiNeedsClarification
+                             ? L("直接像聊天一样回答就行，不用打字", "Just speak naturally — no typing needed")
+                             : L("例如：「不是洗胡，是西湖」或补充一句话", "e.g., \"Change West Lock to West Lake\""))
                             .font(.system(size: 13.5))
                             .foregroundStyle(AppTheme.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
 
                     Spacer()
@@ -549,7 +577,7 @@ struct VoiceTranscriptReviewOverlay: View {
                                 .foregroundStyle(AppTheme.accent)
                                 .padding(.top, 2)
 
-                            Text(liveText.isEmpty ? "正在听您说，说完松手我立刻改好..." : liveText)
+                            Text(liveText.isEmpty ? L("正在听您说，说完松手我立刻改好...", "Listening... Release when done to apply...") : liveText)
                                 .font(.system(size: 18, weight: liveText.isEmpty ? .regular : .medium))
                                 .foregroundStyle(liveText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
                                 .multilineTextAlignment(.leading)
@@ -570,8 +598,12 @@ struct VoiceTranscriptReviewOverlay: View {
                     HStack(spacing: 6) {
                         Image(systemName: isCancellingCorrection ? "xmark.circle.fill" : "arrow.up")
                             .font(.system(size: 14, weight: .semibold))
-                        Text(isCancellingCorrection ? "松手将取消本次修改 · 手指下滑可恢复" : "上滑可取消本次修改")
-                            .font(.system(size: 14.5, weight: .semibold))
+                        Text(isCancellingCorrection
+                             ? L("松手将取消本次修改 · 手指下滑可恢复", "Release to cancel · Slide down to keep")
+                             : L("上滑可取消本次修改", "Slide up to cancel"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
                     }
                     .foregroundStyle(isCancellingCorrection ? Color(red: 0.86, green: 0.22, blue: 0.20) : AppTheme.secondaryText)
                     .padding(.horizontal, 14)
@@ -652,7 +684,8 @@ struct VoiceTranscriptReviewOverlay: View {
                         isInspectingTranscript = false
                         aiNeedsClarification = result.needsClarification
                         aiQuestionText = cleanQuestion.isEmpty
-                            ? "我听清楚啦，您看看上面文字对不对，有要改的地方按住下面告诉我一声就行～"
+                            ? L("我听清楚啦，您看看上面文字对不对，有要改的地方按住下面告诉我一声就行～",
+                                "Got it loud and clear! Check the text above — hold the button below if you'd like to fix anything.")
                             : cleanQuestion
                         aiSuggestedText = (cleanSuggestion?.isEmpty == false) ? cleanSuggestion : nil
                     }
@@ -673,7 +706,10 @@ struct VoiceTranscriptReviewOverlay: View {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isInspectingTranscript = false
                         aiNeedsClarification = false
-                        aiQuestionText = "您可以核对一下上面文字，有方言听岔或想改的地方，直接按住下面按钮告诉我～"
+                        aiQuestionText = L(
+                            "您可以核对一下上面文字，有方言听岔或想改的地方，直接按住下面按钮告诉我～",
+                            "Please check your transcript above. Hold the button below anytime to fix a word or add details."
+                        )
                     }
                 }
             }
@@ -738,9 +774,15 @@ struct VoiceTranscriptReviewOverlay: View {
             await MainActor.run {
                 if instruction.isEmpty {
                     if elapsed < 0.35 {
-                        inlineHintMessage = "请一直按住按钮说完再松手哦（直接回答问题或告诉哪里错就行）"
+                        inlineHintMessage = L(
+                            "请一直按住按钮说完再松手哦（直接回答问题或告诉哪里错就行）",
+                            "Please hold the button while speaking, then release when done."
+                        )
                     } else {
-                        inlineHintMessage = speechService.errorMessage ?? "刚才没听清楚，您可以按住按钮再说一次哦"
+                        inlineHintMessage = speechService.errorMessage ?? L(
+                            "刚才没听清楚，您可以按住按钮再说一次哦",
+                            "Didn't catch that. Please hold the button and try again."
+                        )
                     }
                     return
                 }
@@ -784,7 +826,7 @@ struct VoiceTranscriptReviewOverlay: View {
                         }
                         aiNeedsClarification = false
                         aiSuggestedText = nil
-                        changeSummaryBadge = summary.isEmpty ? "已按您的说明修改准确" : summary
+                        changeSummaryBadge = summary.isEmpty ? L("已按您的说明修改准确", "Updated as requested") : summary
                         if let followUp, !followUp.isEmpty {
                             aiQuestionText = followUp
                         }
@@ -809,7 +851,7 @@ struct VoiceTranscriptReviewOverlay: View {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         isApplyingCorrection = false
                         inlineHintMessage = (error as? LocalizedError)?.errorDescription
-                            ?? "修改时网络稍微慢了一点，请再按住说一次哦。"
+                            ?? L("修改时网络稍微慢了一点，请再按住说一次哦。", "The network was a bit slow. Please hold and try again.")
                     }
                 }
             }

@@ -45,10 +45,11 @@ struct LoginView: View {
                             .font(.system(size: 34, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
 
-                        Text("选一张珍藏的照片，慢慢聊起温暖往事")
+                        Text(L("选一张珍藏的照片，慢慢聊起温暖往事", "Pick a cherished photo and share the stories behind it"))
                             .font(.system(size: 19, weight: .regular))
                             .foregroundStyle(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 20)
                     }
                     .opacity(appearAnimation ? 1.0 : 0.0)
@@ -69,10 +70,13 @@ struct LoginView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "person.fill")
                                 .font(.system(size: 21, weight: .semibold))
-                            Text("游客模式进入")
+                            Text(L("游客模式进入", "Continue as Guest"))
                                 .font(.system(size: 21, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                         }
                         .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity)
                         .frame(height: 64)
                         .background(AppTheme.accentGradient)
@@ -86,9 +90,10 @@ struct LoginView: View {
                         Rectangle()
                             .fill(AppTheme.subtleBorder)
                             .frame(height: 1)
-                        Text("其他登录方式")
+                        Text(L("其他登录方式", "Or sign in with"))
                             .font(.system(size: 15))
                             .foregroundStyle(AppTheme.secondaryText.opacity(0.85))
+                            .fixedSize(horizontal: true, vertical: false)
                         Rectangle()
                             .fill(AppTheme.subtleBorder)
                             .frame(height: 1)
@@ -117,9 +122,9 @@ struct LoginView: View {
                                 .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 5)
                         }
                         .buttonStyle(ScalePressButtonStyle())
-                        .accessibilityLabel("使用 Apple 账号登录")
+                        .accessibilityLabel(L("使用 Apple 账号登录", "Sign in with Apple"))
 
-                        Text("Apple 账号")
+                        Text(L("Apple 账号", "Apple ID"))
                             .font(.system(size: 15))
                             .foregroundStyle(AppTheme.secondaryText)
                     }
@@ -133,14 +138,16 @@ struct LoginView: View {
             // Gentle toast if Apple icon is tapped
             if showAppleNotice {
                 VStack {
-                    Text("Apple 登录暂未开放，请先使用游客模式")
+                    Text(L("Apple 登录暂未开放，请先使用游客模式", "Apple Sign-In isn't available yet. Please continue as Guest."))
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 11)
                         .background(AppTheme.primaryText.opacity(0.88))
                         .clipShape(Capsule())
                         .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
+                        .padding(.horizontal, 20)
                         .padding(.top, 16)
                     Spacer()
                 }

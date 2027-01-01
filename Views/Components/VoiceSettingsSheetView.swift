@@ -1,12 +1,17 @@
 import SwiftUI
 
-/// Elderly-friendly voice & tone settings sheet powered by 100% on-device offline Matcha-TTS neural voice.
-/// Works instantly anywhere in Mainland China with zero internet dependency, zero timeouts, and natural Mandarin warmth.
+/// Elderly-friendly settings sheet (Language, Font Size, Voice & Audio, Account).
 struct VoiceSettingsSheetView: View {
     @Environment(\.dismiss) private var dismiss
 
+    var userName: String? = nil
+    var onLogout: (() -> Void)? = nil
+
+    @State private var showLogoutConfirm = false
+
     private var tts: TextToSpeechService { TextToSpeechService.shared }
     private var fontSettings: AppFontSettings { AppFontSettings.shared }
+    private var languageSettings: AppLanguageSettings { AppLanguageSettings.shared }
 
     var body: some View {
         NavigationStack {
@@ -16,39 +21,51 @@ struct VoiceSettingsSheetView: View {
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
-                        // 0. Font Size Slider Card (Smaller / Default / Larger)
+                        // 0. Language Picker Card (中文 / English)
+                        languagePickerCard
+
+                        // 1. Font Size Slider Card (Smaller / Default / Larger)
                         fontSizeSliderCard
 
-                        // 1. Auto-Speak Toggle Card
+                        // 2. Auto-Speak Toggle Card
                         autoSpeakCard
 
-                        // 2. Offline Neural Engine Status Banner
+                        // 3. Voice Engine Status Banner
                         engineStatusBanner
 
-                        // 3. Curated Warm Offline Neural Voice Styles
-                        voiceStylesSection
+                        // 4. Offline Neural Voice Styles (shown for Chinese mode or when Kokoro multi-lang is bundled)
+                        if !languageSettings.isEnglish || OfflineNeuralTTSEngine.isKokoroBundled {
+                            voiceStylesSection
+                        }
 
-                        // 4. Fine-Grained Speaking Pace Picker
+                        // 5. Fine-Grained Speaking Pace Picker
                         speedPickerCard
 
-                        // 5. Optional System Voice Toggle
-                        appleFallbackCard
+                        // 6. Optional System Voice Toggle (Chinese mode only; English already uses on-device Apple English voice)
+                        if !languageSettings.isEnglish {
+                            appleFallbackCard
+                        }
+
+                        // 7. Account Logout Card
+                        if onLogout != nil {
+                            logoutCard
+                        }
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
                     .padding(.bottom, 32)
                 }
             }
-            .navigationTitle("设置")
+            .navigationTitle(L("设置", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("设置")
+                    Text(L("设置", "Settings"))
                         .font(.system(size: fontSettings.scaled(17, maxScale: 1.35), weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") {
+                    Button(L("完成", "Done")) {
                         tts.stop()
                         dismiss()
                     }
@@ -66,12 +83,114 @@ struct VoiceSettingsSheetView: View {
                 tts.stop()
             }
         }
+        .alert(L("确认退出登录", "Sign Out?"), isPresented: $showLogoutConfirm) {
+            Button(L("取消", "Cancel"), role: .cancel) {}
+            Button(L("退出登录", "Sign Out"), role: .destructive) {
+                tts.stop()
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                    onLogout?()
+                }
+            }
+        } message: {
+            Text(L(
+                "退出后将返回登录页面，您的回忆日记和历史对话仍会安全保存在本机，随时可以重新进入查看。",
+                "You will return to the sign-in screen. Your saved diaries and chat history remain safely stored on this device."
+            ))
+        }
     }
 
     // MARK: - Sections
 
-    private var fontSizeSliderCard: some View {
+    private var languagePickerCard: some View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(AppTheme.accentSoftFill)
+                        .frame(width: 42, height: 42)
+                    Image(systemName: "globe")
+                        .font(.system(size: fontSettings.scaled(19, maxScale: 1.25), weight: .semibold))
+                        .foregroundStyle(AppTheme.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("语言", "Language"))
+                        .font(.system(size: fontSettings.scaled(18.5), weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(L("选择应用显示语言（中文 / English）", "Choose app display language (中文 / English)"))
+                        .font(.system(size: fontSettings.scaled(14)))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 4)
+            }
+
+            if fontSettings.scale >= 1.35 {
+                VStack(spacing: 10) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        languageOptionButton(lang)
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        languageOptionButton(lang)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(AppTheme.cardSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+        )
+    }
+
+    private func languageOptionButton(_ lang: AppLanguage) -> some View {
+        let isSelected = languageSettings.language == lang
+        return Button {
+            guard languageSettings.language != lang else { return }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                languageSettings.setLanguage(lang)
+            }
+        } label: {
+            HStack(spacing: 7) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: fontSettings.scaled(15, maxScale: 1.25), weight: .bold))
+                }
+                Text(lang.nativeDisplayName)
+                    .font(.system(size: fontSettings.scaled(16.5), weight: isSelected ? .bold : .medium, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(
+                isSelected
+                ? AnyShapeStyle(AppTheme.accentGradient)
+                : AnyShapeStyle(AppTheme.background)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isSelected ? Color.clear : AppTheme.cardBorder, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var fontSizeSliderCard: some View {
+        let pct = Int((fontSettings.scale * 100).rounded())
+        return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     ZStack {
@@ -83,7 +202,7 @@ struct VoiceSettingsSheetView: View {
                             .foregroundStyle(AppTheme.accent)
                     }
 
-                    Text("文字大小")
+                    Text(L("文字大小", "Text Size"))
                         .font(.system(size: fontSettings.scaled(18.5), weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -97,7 +216,7 @@ struct VoiceSettingsSheetView: View {
                                 fontSettings.resetToDefault()
                             }
                         } label: {
-                            Text("恢复默认")
+                            Text(L("恢复默认", "Reset"))
                                 .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.35), weight: .semibold))
                                 .foregroundStyle(AppTheme.accent)
                                 .lineLimit(1)
@@ -109,7 +228,7 @@ struct VoiceSettingsSheetView: View {
                         .buttonStyle(.plain)
                         .fixedSize(horizontal: true, vertical: false)
                     } else {
-                        Text("默认大小")
+                        Text(L("默认大小", "Default"))
                             .font(.system(size: fontSettings.scaled(13, maxScale: 1.35), weight: .semibold))
                             .foregroundStyle(AppTheme.secondaryText)
                             .lineLimit(1)
@@ -121,7 +240,7 @@ struct VoiceSettingsSheetView: View {
                     }
                 }
 
-                Text("当前：\(fontSettings.sizeLabel)（\(Int((fontSettings.scale * 100).rounded()))%）")
+                Text(L("当前：\(fontSettings.sizeLabel)（\(pct)%）", "Current: \(fontSettings.sizeLabel) (\(pct)%)"))
                     .font(.system(size: fontSettings.scaled(14)))
                     .foregroundStyle(AppTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -153,26 +272,37 @@ struct VoiceSettingsSheetView: View {
                         .foregroundStyle(AppTheme.primaryText)
                 }
 
-                HStack {
-                    Text("偏小")
-                    Spacer()
-                    Text("默认")
+                HStack(spacing: 4) {
+                    Text(L("偏小", "Small"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Text(L("默认", "Default"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(fontSettings.isDefault ? AppTheme.accent : AppTheme.secondaryText)
                         .fontWeight(fontSettings.isDefault ? .semibold : .regular)
-                    Spacer()
-                    Text("大号")
-                    Spacer()
-                    Text("特大")
+                    Spacer(minLength: 4)
+                    Text(L("大号", "Large"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Text(L("特大", "XL"))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundStyle(fontSettings.scale >= 1.40 ? AppTheme.accent : AppTheme.secondaryText)
                         .fontWeight(fontSettings.scale >= 1.40 ? .semibold : .regular)
                 }
-                .font(.system(size: fontSettings.scaled(13)))
+                .font(.system(size: fontSettings.scaled(13, maxScale: 1.35)))
                 .foregroundStyle(AppTheme.secondaryText)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 18)
             }
 
             // Live preview box so elders immediately feel the new font size
-            Text("您好呀，左右拖动滑块就能调整聊天、日记和设置里的文字大小，让阅读更轻松舒心。")
+            Text(L(
+                "您好呀，左右拖动滑块就能调整聊天、日记和设置里的文字大小，让阅读更轻松舒心。",
+                "Hello! Drag the slider to adjust text size across chats, diaries, and settings for comfortable reading."
+            ))
                 .font(.system(size: fontSettings.scaled(18), weight: .regular))
                 .foregroundStyle(AppTheme.primaryText)
                 .lineSpacing(fontSettings.scaled(6, maxScale: 1.35))
@@ -207,11 +337,11 @@ struct VoiceSettingsSheetView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("自动语音播报")
+                Text(L("自动语音播报", "Auto Read Aloud"))
                     .font(.system(size: fontSettings.scaled(18.5), weight: .bold, design: .rounded))
                     .foregroundStyle(AppTheme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("收到回复后自动在本机柔和朗读给您听")
+                Text(L("收到回复后自动在本机柔和朗读给您听", "Automatically read replies aloud gently on this device"))
                     .font(.system(size: fontSettings.scaled(14)))
                     .foregroundStyle(AppTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -242,24 +372,37 @@ struct VoiceSettingsSheetView: View {
     }
 
     private var engineStatusBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: tts.isOfflineNeuralReady ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+        let isReady = languageSettings.isEnglish ? true : tts.isOfflineNeuralReady
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: isReady ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                 .font(.system(size: fontSettings.scaled(18, maxScale: 1.25), weight: .semibold))
-                .foregroundStyle(tts.isOfflineNeuralReady ? Color(red: 0.16, green: 0.62, blue: 0.36) : AppTheme.accent)
+                .foregroundStyle(isReady ? Color(red: 0.16, green: 0.62, blue: 0.36) : AppTheme.accent)
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(tts.isOfflineNeuralReady ? "本机离线神经语音已就绪" : "正在准备离线神经语音")
-                    .font(.system(size: fontSettings.scaled(15.5), weight: .bold))
-                    .foregroundStyle(AppTheme.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(OfflineNeuralTTSEngine.isKokoroBundled
-                     ? "已加载多音色离线神经网络语音（含女声/男声）· 无需联网、分段秒出声"
-                     : "已加载标贝离线神经女声 · 手机本地分段秒出声 · 无需联网、不卡顿")
-                    .font(.system(size: fontSettings.scaled(13.5)))
-                    .foregroundStyle(AppTheme.secondaryText)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
+                if languageSettings.isEnglish {
+                    Text("On-Device English Voice Ready")
+                        .font(.system(size: fontSettings.scaled(15.5), weight: .bold))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Using Apple's natural on-device English voice · Works offline with instant playback")
+                        .font(.system(size: fontSettings.scaled(13.5)))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(tts.isOfflineNeuralReady ? "本机离线神经语音已就绪" : "正在准备离线神经语音")
+                        .font(.system(size: fontSettings.scaled(15.5), weight: .bold))
+                        .foregroundStyle(AppTheme.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(OfflineNeuralTTSEngine.isKokoroBundled
+                         ? "已加载多音色离线神经网络语音（含女声/男声）· 无需联网、分段秒出声"
+                         : "已加载标贝离线神经女声 · 手机本地分段秒出声 · 无需联网、不卡顿")
+                        .font(.system(size: fontSettings.scaled(13.5)))
+                        .foregroundStyle(AppTheme.secondaryText)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 4)
@@ -267,7 +410,7 @@ struct VoiceSettingsSheetView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(
-            tts.isOfflineNeuralReady
+            isReady
             ? Color(red: 0.925, green: 0.972, blue: 0.940)
             : Color(red: 1.0, green: 0.965, blue: 0.935)
         )
@@ -275,7 +418,7 @@ struct VoiceSettingsSheetView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    tts.isOfflineNeuralReady
+                    isReady
                     ? Color(red: 0.16, green: 0.62, blue: 0.36).opacity(0.24)
                     : AppTheme.accent.opacity(0.28),
                     lineWidth: 1
@@ -290,14 +433,14 @@ struct VoiceSettingsSheetView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: fontSettings.scaled(15, maxScale: 1.25), weight: .bold))
                         .foregroundStyle(AppTheme.accent)
-                    Text("离线神经音色")
+                    Text(L("离线神经音色", "Offline Neural Voices"))
                         .font(.system(size: fontSettings.scaled(17.5), weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
                 }
 
                 Spacer(minLength: 8)
 
-                Text("点击立即试听")
+                Text(L("点击立即试听", "Tap to preview"))
                     .font(.system(size: fontSettings.scaled(13.5)))
                     .foregroundStyle(AppTheme.secondaryText)
                     .lineLimit(1)
@@ -311,7 +454,10 @@ struct VoiceSettingsSheetView: View {
             }
 
             if !OfflineNeuralTTSEngine.isKokoroBundled {
-                Text("说明：当前安装包内仅内置了「标贝温柔女声」单音色模型，如需更多男女声离线音色，可在电脑端将 Kokoro 多音色语音包放入 TTSModels 文件夹后重新安装即可自动解锁。")
+                Text(L(
+                    "说明：当前安装包内仅内置了「标贝温柔女声」单音色模型，如需更多男女声离线音色，可在电脑端将 Kokoro 多音色语音包放入 TTSModels 文件夹后重新安装即可自动解锁。",
+                    "Note: Only the warm female offline voice model is bundled. Add the Kokoro multi-voice pack to TTSModels and reinstall to unlock additional voices."
+                ))
                     .font(.system(size: fontSettings.scaled(13)))
                     .foregroundStyle(AppTheme.secondaryText)
                     .lineSpacing(4)
@@ -393,7 +539,7 @@ struct VoiceSettingsSheetView: View {
                         Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                             .font(.system(size: fontSettings.scaled(12, maxScale: 1.3), weight: .bold))
                     }
-                    Text(isLoading ? "合成中" : (isPlaying ? "停止" : "试听"))
+                    Text(isLoading ? L("合成中", "Loading") : (isPlaying ? L("停止", "Stop") : L("试听", "Play")))
                         .font(.system(size: fontSettings.scaled(14, maxScale: 1.35), weight: .semibold))
                         .lineLimit(1)
                 }
@@ -434,7 +580,7 @@ struct VoiceSettingsSheetView: View {
 
     private var speedPickerCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("微调说话语速")
+            Text(L("微调说话语速", "Speaking Pace"))
                 .font(.system(size: fontSettings.scaled(17.5), weight: .bold, design: .rounded))
                 .foregroundStyle(AppTheme.primaryText)
 
@@ -470,17 +616,20 @@ struct VoiceSettingsSheetView: View {
             }
             tts.speak(
                 id: "voice_preview_speed_\(preset.rawValue)",
-                text: "您好呀，现在这个语速听起来舒服吗？",
+                text: L(
+                    "您好呀，现在这个语速听起来舒服吗？",
+                    "Hello there! Does this speaking pace sound comfortable to you?"
+                ),
                 overrideSpeed: preset.neuralSpeed,
                 overrideSilenceScale: preset.neuralSilenceScale,
-                forceOfflineNeural: !tts.useSystemAppleVoice
+                forceOfflineNeural: !languageSettings.isEnglish && !tts.useSystemAppleVoice
             )
         } label: {
             Text(preset.title)
                 .font(.system(size: fontSettings.scaled(16), weight: isSelected ? .bold : .medium))
                 .foregroundStyle(isSelected ? .white : AppTheme.primaryText)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.80)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 46)
@@ -501,11 +650,11 @@ struct VoiceSettingsSheetView: View {
     private var appleFallbackCard: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("切换回苹果系统默认语音")
+                Text(L("切换回苹果系统默认语音", "Use Apple System Voice"))
                     .font(.system(size: fontSettings.scaled(16), weight: .semibold))
                     .foregroundStyle(AppTheme.primaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("默认关闭，建议保持使用上方更温暖自然的离线神经语音")
+                Text(L("默认关闭，建议保持使用上方更温暖自然的离线神经语音", "Off by default. We recommend keeping the warmer offline neural voice above."))
                     .font(.system(size: fontSettings.scaled(13.5)))
                     .foregroundStyle(AppTheme.secondaryText)
                     .lineSpacing(3)
@@ -534,5 +683,54 @@ struct VoiceSettingsSheetView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(AppTheme.cardBorder, lineWidth: 1)
         )
+    }
+
+    private var logoutCard: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            showLogoutConfirm = true
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.red.opacity(0.10))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: fontSettings.scaled(19, maxScale: 1.25), weight: .semibold))
+                        .foregroundStyle(Color(red: 0.80, green: 0.22, blue: 0.20))
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("退出登录", "Sign Out"))
+                        .font(.system(size: fontSettings.scaled(18), weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.80, green: 0.22, blue: 0.20))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(
+                        userName.map {
+                            L("当前登录：\($0) · 日记与对话仍保留在本机", "Signed in as \($0) · Your diaries & chats stay on this device")
+                        }
+                        ?? L("返回登录页，回忆日记和历史对话仍会保留在本机", "Return to sign-in. Your diaries and chats stay on this device.")
+                    )
+                    .font(.system(size: fontSettings.scaled(13.5)))
+                    .foregroundStyle(AppTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 8)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppTheme.secondaryText.opacity(0.55))
+            }
+            .padding(16)
+            .background(AppTheme.cardSurface)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.red.opacity(0.18), lineWidth: 1)
+            )
+        }
+        .buttonStyle(ScalePressButtonStyle())
     }
 }

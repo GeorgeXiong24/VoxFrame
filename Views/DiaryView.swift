@@ -118,21 +118,24 @@ struct DiaryView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
-        .alert("删除日记", isPresented: Binding(
+        .alert(L("删除日记", "Delete Diary"), isPresented: Binding(
             get: { pendingDeleteDiary != nil },
             set: { if !$0 { pendingDeleteDiary = nil } }
         )) {
-            Button("取消", role: .cancel) {
+            Button(L("取消", "Cancel"), role: .cancel) {
                 pendingDeleteDiary = nil
             }
-            Button("删除", role: .destructive) {
+            Button(L("删除", "Delete"), role: .destructive) {
                 if let entry = pendingDeleteDiary {
                     appState.deleteDiary(id: entry.id)
                 }
                 pendingDeleteDiary = nil
             }
         } message: {
-            Text("确定要删除日记《\(pendingDeleteDiary?.displayShortTitle ?? "")》吗？删除后无法恢复。")
+            Text(L(
+                "确定要删除日记《\(pendingDeleteDiary?.displayShortTitle ?? "")》吗？删除后无法恢复。",
+                "Delete \"\(pendingDeleteDiary?.displayShortTitle ?? "")\"? This action cannot be undone."
+            ))
         }
     }
 
@@ -186,177 +189,210 @@ private struct DiaryOverviewLayer: View {
 
     var body: some View {
         ZStack {
+            // Full-bleed edge-to-edge warm paper background covering top status bar & bottom home indicator
             AppTheme.background
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                // Clean Navigation Bar with Left Return + Right Sort Menu
-                HStack(spacing: 10) {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onCloseOverview()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .semibold))
-                            Text("返回")
-                                .font(.system(size: 17, weight: .semibold))
-                        }
-                        .foregroundStyle(AppTheme.primaryText)
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(AppTheme.cardSurface)
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-                        )
-                    }
-                    .buttonStyle(ScalePressButtonStyle())
+            GeometryReader { geo in
+                let viewportWidth = geo.size.width
 
-                    Spacer()
-
-                    Text("我的日记")
-                        .font(.system(size: 21, weight: .bold, design: .rounded))
-                        .foregroundStyle(AppTheme.primaryText)
-
-                    Spacer()
-
-                    // Item 5: Sort Menu (记录时间 vs 回忆时间)
-                    Menu {
-                        Section("按记录时间排序") {
-                            sortMenuButton(.createdNewest)
-                            sortMenuButton(.createdOldest)
-                        }
-                        Section("按回忆时间排序") {
-                            sortMenuButton(.memoryNewest)
-                            sortMenuButton(.memoryOldest)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text(sortOption.shortLabel)
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .foregroundStyle(AppTheme.primaryText)
-                        .padding(.horizontal, 13)
-                        .frame(height: 44)
-                        .background(AppTheme.cardSurface)
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
-                        )
-                    }
-                    .accessibilityLabel("日记排序方式")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 10)
-
-                // Horizontal "按亲友筛选" Pill Bar (appears whenever diaries carry tagged/remembered relatives)
-                if !appState.allDiaryPeopleTags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            personFilterPill(title: "全部", person: nil)
-                            ForEach(appState.allDiaryPeopleTags, id: \.self) { person in
-                                personFilterPill(title: person, person: person)
+                VStack(spacing: 0) {
+                    // Clean Navigation Bar with Left Return + Right Sort Menu
+                    HStack(spacing: 8) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onCloseOverview()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: fontSettings.scaled(16, maxScale: 1.2), weight: .semibold))
+                                Text(L("返回", "Back"))
+                                    .font(.system(size: fontSettings.scaled(16.5, maxScale: 1.2), weight: .semibold))
+                                    .lineLimit(1)
                             }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 4)
-                    }
-                    .padding(.bottom, 8)
-                }
-
-                if appState.diaries.isEmpty {
-                    Spacer()
-
-                    VStack(spacing: 18) {
-                        ZStack {
-                            Circle()
-                                .fill(AppTheme.surfaceMuted)
-                                .frame(width: 88, height: 88)
-                            Image(systemName: "book.pages")
-                                .font(.system(size: 36, weight: .medium))
-                                .foregroundStyle(AppTheme.accent)
-                        }
-
-                        Text("还没有日记")
-                            .font(.system(size: 23, weight: .bold, design: .rounded))
                             .foregroundStyle(AppTheme.primaryText)
+                            .padding(.horizontal, 13)
+                            .frame(height: 44)
+                            .background(AppTheme.cardSurface)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(ScalePressButtonStyle())
+                        .fixedSize(horizontal: true, vertical: false)
 
-                        Text("和照片聊完故事后，整理好的回忆都会收藏在这里。")
-                            .font(.system(size: 17))
-                            .foregroundStyle(AppTheme.secondaryText)
-                            .multilineTextAlignment(.center)
-                            .lineSpacing(5)
-                            .padding(.horizontal, 40)
+                        Spacer(minLength: 4)
+
+                        Text(L("我的日记", "My Diaries"))
+                            .font(.system(size: fontSettings.scaled(20, maxScale: 1.25), weight: .bold, design: .rounded))
+                            .foregroundStyle(AppTheme.primaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
+
+                        Spacer(minLength: 4)
+
+                        // Item 5: Sort Menu (记录时间 vs 回忆时间)
+                        Menu {
+                            Section(L("按记录时间排序", "Sort by Date Saved")) {
+                                sortMenuButton(.createdNewest)
+                                sortMenuButton(.createdOldest)
+                            }
+                            Section(L("按回忆时间排序", "Sort by Memory Date")) {
+                                sortMenuButton(.memoryNewest)
+                                sortMenuButton(.memoryOldest)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.up.arrow.down")
+                                    .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.2), weight: .semibold))
+                                Text(sortOption.shortLabel)
+                                    .font(.system(size: fontSettings.scaled(14.5, maxScale: 1.2), weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(AppTheme.primaryText)
+                            .padding(.horizontal, 12)
+                            .frame(height: 44)
+                            .background(AppTheme.cardSurface)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule().strokeBorder(AppTheme.cardBorder, lineWidth: 1)
+                            )
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(L("日记排序方式", "Sort diaries"))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 10)
+                    .frame(width: viewportWidth)
+
+                    // Horizontal "按亲友筛选" Pill Bar (appears whenever diaries carry tagged/remembered relatives)
+                    if !appState.allDiaryPeopleTags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                personFilterPill(title: L("全部", "All"), person: nil)
+                                ForEach(appState.allDiaryPeopleTags, id: \.self) { person in
+                                    personFilterPill(title: person, person: person)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 4)
+                        }
+                        .frame(width: viewportWidth)
+                        .padding(.bottom, 8)
                     }
 
-                    Spacer()
-                } else {
-                    // Use VStack so contextMenu lift/dismiss is completely smooth without LazyVStack glitches
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 12) {
-                            // Keepsake Book Compiler Banner ("编撰整本《岁月传家册》")
-                            Button {
-                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                onOpenMemoirBookExport()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(AppTheme.accentGradient)
-                                            .frame(width: 44, height: 44)
-                                        Image(systemName: "books.vertical.fill")
-                                            .font(.system(size: 19, weight: .semibold))
-                                            .foregroundStyle(.white)
-                                    }
+                    if appState.diaries.isEmpty {
+                        Spacer()
 
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("编撰整本《岁月传家纪念册》")
-                                            .font(.system(size: fontSettings.scaled(16.5), weight: .bold, design: .rounded))
-                                            .foregroundStyle(AppTheme.primaryText)
-                                        Text("按年代分章排封面目录，一键导出可打印装订 PDF")
-                                            .font(.system(size: 13))
-                                            .foregroundStyle(AppTheme.secondaryText)
-                                            .lineLimit(1)
-                                    }
-
-                                    Spacer(minLength: 4)
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(AppTheme.accent)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .background(Color(red: 0.996, green: 0.968, blue: 0.938))
-                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                        .strokeBorder(AppTheme.accent.opacity(0.28), lineWidth: 1)
-                                )
+                        VStack(spacing: 18) {
+                            ZStack {
+                                Circle()
+                                    .fill(AppTheme.surfaceMuted)
+                                    .frame(width: 88, height: 88)
+                                Image(systemName: "book.pages")
+                                    .font(.system(size: 36, weight: .medium))
+                                    .foregroundStyle(AppTheme.accent)
                             }
-                            .buttonStyle(ScalePressButtonStyle())
 
-                            if diaries.isEmpty {
-                                Text("暂时没有找到关于「\(selectedPersonFilter ?? "")」的日记")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(AppTheme.secondaryText)
-                                    .padding(.vertical, 40)
-                            } else {
-                                ForEach(diaries) { entry in
-                                    compactDiaryCard(entry)
-                                }
-                            }
+                            Text(L("还没有日记", "No Diaries Yet"))
+                                .font(.system(size: fontSettings.scaled(23, maxScale: 1.35), weight: .bold, design: .rounded))
+                                .foregroundStyle(AppTheme.primaryText)
+                                .multilineTextAlignment(.center)
+
+                            Text(L(
+                                "和照片聊完故事后，整理好的回忆都会收藏在这里。",
+                                "After chatting about your photos, your finished memoir stories will be kept right here."
+                            ))
+                                .font(.system(size: fontSettings.scaled(17, maxScale: 1.35)))
+                                .foregroundStyle(AppTheme.secondaryText)
+                                .multilineTextAlignment(.center)
+                                .lineSpacing(5)
+                                .padding(.horizontal, 40)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 32)
+                        .frame(width: viewportWidth)
+
+                        Spacer()
+                    } else {
+                        // Strictly pin ScrollView content to `viewportWidth` so large fonts can NEVER push cards off the right edge
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 12) {
+                                // Keepsake Book Compiler Banner ("编撰整本《岁月传家册》")
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    onOpenMemoirBookExport()
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(AppTheme.accentGradient)
+                                                .frame(width: 44, height: 44)
+                                            Image(systemName: "books.vertical.fill")
+                                                .font(.system(size: 19, weight: .semibold))
+                                                .foregroundStyle(.white)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(L("编撰整本《岁月传家纪念册》", "Compile Keepsake Memoir Book"))
+                                                .font(.system(size: fontSettings.scaled(16.5), weight: .bold, design: .rounded))
+                                                .foregroundStyle(AppTheme.primaryText)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                            Text(L(
+                                                "按年代分章排封面目录，一键导出可打印装订 PDF",
+                                                "Chapters by era with cover & contents · Export print-ready PDF"
+                                            ))
+                                                .font(.system(size: fontSettings.scaled(13, maxScale: 1.35)))
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(AppTheme.accent)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(red: 0.996, green: 0.968, blue: 0.938))
+                                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .strokeBorder(AppTheme.accent.opacity(0.28), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(ScalePressButtonStyle())
+
+                                if diaries.isEmpty {
+                                    Text(L(
+                                        "暂时没有找到关于「\(selectedPersonFilter ?? "")」的日记",
+                                        "No diaries found featuring \"\(selectedPersonFilter ?? "")\" yet"
+                                    ))
+                                        .font(.system(size: fontSettings.scaled(16, maxScale: 1.35)))
+                                        .foregroundStyle(AppTheme.secondaryText)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.vertical, 40)
+                                } else {
+                                    ForEach(diaries) { entry in
+                                        compactDiaryCard(entry)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .padding(.bottom, 48)
+                            .frame(width: viewportWidth, alignment: .leading)
+                        }
+                        .frame(width: viewportWidth)
+                        .clipped()
                     }
                 }
+                .frame(width: viewportWidth, height: geo.size.height)
             }
+            .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 
@@ -396,9 +432,9 @@ private struct DiaryOverviewLayer: View {
             }
         } label: {
             if sortOption == option {
-                Label(option.rawValue, systemImage: "checkmark")
+                Label(option.displayTitle, systemImage: "checkmark")
             } else {
-                Text(option.rawValue)
+                Text(option.displayTitle)
             }
         }
     }
@@ -408,8 +444,10 @@ private struct DiaryOverviewLayer: View {
     private func compactDiaryCard(_ entry: DiaryEntry) -> some View {
         let coverImage = entry.photoFilenames.first.flatMap { LocalMemoirStore.loadPhoto(filename: $0) }
         let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let isLargeFont = fontSettings.scale >= 1.20
+        let compactLoc = entry.displayCompactLocation
 
-        return HStack(alignment: .center, spacing: 14) {
+        return HStack(alignment: isLargeFont ? .top : .center, spacing: 12) {
             if let coverImage {
                 Color.clear
                     .overlay(
@@ -418,7 +456,7 @@ private struct DiaryOverviewLayer: View {
                             .scaledToFill()
                     )
                     .clipped()
-                    .frame(width: 82, height: 82)
+                    .frame(width: isLargeFont ? 72 : 82, height: isLargeFont ? 72 : 82)
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 13, style: .continuous)
@@ -427,17 +465,18 @@ private struct DiaryOverviewLayer: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+                HStack(alignment: .center, spacing: 6) {
                     Text(entry.displayShortTitle)
                         .font(.system(size: fontSettings.scaled(19), weight: .bold, design: .rounded))
                         .foregroundStyle(AppTheme.primaryText)
-                        .lineLimit(1)
+                        .lineLimit(isLargeFont ? 2 : 1)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if !entry.availableVoiceClips.isEmpty {
                         HStack(spacing: 2) {
                             Image(systemName: "waveform")
                                 .font(.system(size: 10, weight: .bold))
-                            Text("原声")
+                            Text(L("原声", "Voice"))
                                 .font(.system(size: 11, weight: .bold))
                         }
                         .foregroundStyle(AppTheme.accent)
@@ -449,46 +488,23 @@ private struct DiaryOverviewLayer: View {
                     }
                 }
 
-                // Concise memory time + condensed location row (time prioritized so it is never cut off)
-                HStack(spacing: 6) {
-                    if !entry.shootingTime.isEmpty {
-                        HStack(spacing: 3) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: fontSettings.scaled(12), weight: .semibold))
-                            Text(entry.shootingTime)
-                                .font(.system(size: fontSettings.scaled(13.5), weight: .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(AppTheme.accent)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
-                    } else {
-                        HStack(spacing: 3) {
-                            Image(systemName: "clock")
-                                .font(.system(size: fontSettings.scaled(12), weight: .medium))
-                            Text("记录于 \(Self.createdShortFormatter.string(from: entry.createdAt))")
-                                .font(.system(size: fontSettings.scaled(13.5), weight: .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
+                // Concise memory time + condensed location: stacks into 2 lines at large font so nothing EVER overflows horizontally
+                if isLargeFont && !compactLoc.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        diaryCardTimeLabel(entry)
+                        diaryCardLocationLabel(compactLoc)
                     }
+                } else {
+                    HStack(spacing: 6) {
+                        diaryCardTimeLabel(entry)
+                            .layoutPriority(2)
 
-                    let compactLoc = entry.displayCompactLocation
-                    if !compactLoc.isEmpty {
-                        Text("·")
-                            .foregroundStyle(AppTheme.secondaryText.opacity(0.6))
-                        HStack(spacing: 2) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: fontSettings.scaled(11.5), weight: .medium))
-                            Text(compactLoc)
-                                .font(.system(size: fontSettings.scaled(13.5)))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                        if !compactLoc.isEmpty {
+                            Text("·")
+                                .foregroundStyle(AppTheme.secondaryText.opacity(0.6))
+                            diaryCardLocationLabel(compactLoc)
+                                .layoutPriority(1)
                         }
-                        .foregroundStyle(AppTheme.secondaryText)
-                        .layoutPriority(1)
                     }
                 }
 
@@ -496,7 +512,7 @@ private struct DiaryOverviewLayer: View {
                     Text(firstPara)
                         .font(.system(size: fontSettings.scaled(15)))
                         .foregroundStyle(AppTheme.secondaryText)
-                        .lineLimit(1)
+                        .lineLimit(isLargeFont ? 2 : 1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,6 +520,7 @@ private struct DiaryOverviewLayer: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(AppTheme.secondaryText.opacity(0.5))
+                .padding(.top, isLargeFont ? 4 : 0)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -524,15 +541,55 @@ private struct DiaryOverviewLayer: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 onShareDiary(entry)
             } label: {
-                Label("转发分享日记", systemImage: "square.and.arrow.up")
+                Label(L("转发分享日记", "Share Diary PDF"), systemImage: "square.and.arrow.up")
             }
 
             Button(role: .destructive) {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 onRequestDelete(entry)
             } label: {
-                Label("删除这篇日记", systemImage: "trash")
+                Label(L("删除这篇日记", "Delete Diary"), systemImage: "trash")
             }
         }
+    }
+
+    @ViewBuilder
+    private func diaryCardTimeLabel(_ entry: DiaryEntry) -> some View {
+        if !entry.shootingTime.isEmpty {
+            HStack(spacing: 3) {
+                Image(systemName: "calendar")
+                    .font(.system(size: fontSettings.scaled(12, maxScale: 1.35), weight: .semibold))
+                Text(entry.shootingTime)
+                    .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.45), weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(AppTheme.accent)
+        } else {
+            HStack(spacing: 3) {
+                Image(systemName: "clock")
+                    .font(.system(size: fontSettings.scaled(12, maxScale: 1.35), weight: .medium))
+                Text(L(
+                    "记录于 \(Self.createdShortFormatter.string(from: entry.createdAt))",
+                    "Saved \(Self.createdShortFormatter.string(from: entry.createdAt))"
+                ))
+                    .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.45), weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(AppTheme.secondaryText)
+        }
+    }
+
+    private func diaryCardLocationLabel(_ compactLoc: String) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: fontSettings.scaled(11.5, maxScale: 1.35), weight: .medium))
+            Text(compactLoc)
+                .font(.system(size: fontSettings.scaled(13.5, maxScale: 1.45)))
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(AppTheme.secondaryText)
     }
 }
